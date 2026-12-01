@@ -212,6 +212,11 @@
   gap: 1.25rem;
 }
 
+.frv-videos-grid--compact {
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 1rem;
+}
+
 .frv-video-card {
   background: #ffffff;
   border-radius: 16px;
@@ -342,4 +347,310 @@
   border-radius: 6px;
   transition: top 1.2s ease, left 1.2s ease;
   user-select: none;
+}
+
+/* ==================== UPLOAD PROGRESS & ANIMATIONS ==================== */
+
+.frv-progress-box {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 0.9rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.frv-progress-track {
+  width: 100%;
+  height: 10px;
+  background: #e2e8f0;
+  border-radius: 999px;
+  overflow: hidden;
+  position: relative;
+}
+
+.frv-progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #f97316, #ea580c);
+  border-radius: 999px;
+  transition: width 0.3s cubic-bezier(0.4, 0, 0.2, 1), background 0.3s ease;
+  position: relative;
+  overflow: hidden;
+}
+
+.frv-progress-fill::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.25) 50%,
+    transparent 100%
+  );
+  animation: frv-shimmer 1.5s infinite;
+}
+
+@keyframes frv-shimmer {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(100%); }
+}
+
+.frv-progress-fill--success {
+  background: linear-gradient(90deg, #10b981, #059669);
+}
+
+.frv-progress-fill--error {
+  background: linear-gradient(90deg, #ef4444, #dc2626);
+}
+
+.frv-progress-fill--paused {
+  background: linear-gradient(90deg, #f59e0b, #d97706);
+}
+
+.frv-progress-label {
+  display: flex;
+  justifyContent: space-between;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: #334155;
+}
+
+.frv-progress-detail {
+  display: flex;
+  gap: 0.75rem;
+  font-size: 0.75rem;
+  color: #64748b;
+  flex-wrap: wrap;
+}
+
+.frv-progress-speed,
+.frv-progress-eta {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+/* Button Animations */
+.frv-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  padding: 0.6rem 1.15rem;
+  border-radius: 10px;
+  font-size: 0.9rem;
+  font-weight: 600;
+  border: none;
+  cursor: pointer;
+  transition: transform 0.1s cubic-bezier(0.4, 0, 0.2, 1),
+              box-shadow 0.15s cubic-bezier(0.4, 0, 0.2, 1),
+              opacity 0.15s ease,
+              background 0.15s ease;
+  position: relative;
+  overflow: hidden;
+}
+
+.frv-btn::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(255,255,255,0.15) 0%, rgba(255,255,255,0) 50%);
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+.frv-btn:hover:not(:disabled)::before {
+  opacity: 1;
+}
+
+.frv-btn:active:not(:disabled) {
+  transform: scale(0.98);
+  transition: transform 0.05s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.frv-btn:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(249, 115, 22, 0.35);
+}
+
+.frv-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.frv-btn--primary {
+  background: #f97316;
+  color: #ffffff;
+  box-shadow: 0 2px 8px rgba(249, 115, 22, 0.25);
+}
+
+.frv-btn--primary:hover:not(:disabled) {
+  background: #ea580c;
+  box-shadow: 0 4px 14px rgba(249, 115, 22, 0.35);
+}
+
+.frv-btn--secondary {
+  background: #e2e8f0;
+  color: #1e293b;
+}
+
+.frv-btn--secondary:hover:not(:disabled) {
+  background: #cbd5e1;
+}
+
+.frv-btn--danger {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.frv-btn--danger:hover:not(:disabled) {
+  background: #fecaca;
+}
+
+.frv-btn--ghost {
+  background: transparent;
+  color: #475569;
+  border: 1px solid #cbd5e1;
+}
+
+.frv-btn--ghost:hover:not(:disabled) {
+  background: #f1f5f9;
+  border-color: #94a3b8;
+}
+
+.frv-btn__spinner {
+  animation: frv-spin 0.8s linear infinite;
+}
+
+@keyframes frv-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+/* File Drop Zone Animation */
+.frv-file-drop {
+  border: 2px dashed #cbd5e1;
+  border-radius: 12px;
+  padding: 1.25rem;
+  text-align: center;
+  background: #f8fafc;
+  cursor: pointer;
+  transition: border-color 0.2s ease, background 0.2s ease, transform 0.15s ease;
+}
+
+.frv-file-drop:hover {
+  border-color: #f97316;
+  background: #fff7ed;
+  transform: translateY(-1px);
+}
+
+.frv-file-drop:focus-visible {
+  outline: none;
+  border-color: #f97316;
+  box-shadow: 0 0 0 3px rgba(249, 115, 22, 0.25);
+}
+
+.frv-file-drop--active {
+  border-color: #f97316;
+  background: #fff7ed;
+  border-style: solid;
+}
+
+/* Multiview Layout */
+.frv-multiview-toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  background: #f1f5f9;
+  border-radius: 10px;
+  font-size: 0.85rem;
+  font-weight: 500;
+  color: #334155;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.frv-multiview-toggle:hover {
+  background: #e2e8f0;
+}
+
+.frv-multiview-toggle input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  accent-color: #f97316;
+  cursor: pointer;
+}
+
+.frv-multiview-container {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 1.25rem;
+}
+
+.frv-multiview-container--split .frv-multiview-container {
+  grid-template-columns: 1fr 1fr;
+}
+
+.frv-multiview-panel {
+  background: #ffffff;
+  border-radius: 16px;
+  border: 1px solid #e2e8f0;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.frv-multiview-panel__header {
+  padding: 1rem 1.25rem;
+  border-bottom: 1px solid #e2e8f0;
+  background: #f8fafc;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.frv-multiview-panel__title {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: #0f172a;
+}
+
+.frv-multiview-panel__content {
+  flex: 1;
+  padding: 1.25rem;
+  overflow-y: auto;
+}
+
+/* Video Grid Enhancements */
+.frv-videos-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  gap: 1.25rem;
+}
+
+.frv-video-card {
+  background: #ffffff;
+  border-radius: 16px;
+  border: 1px solid #e2e8f0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.05);
+  transition: box-shadow 0.2s ease, transform 0.2s ease;
+}
+
+.frv-video-card:hover {
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
+  transform: translateY(-2px);
+}
+
+.frv-video-card--previewing {
+  box-shadow: 0 0 0 2px #f97316, 0 8px 24px rgba(15, 23, 42, 0.08);
 }

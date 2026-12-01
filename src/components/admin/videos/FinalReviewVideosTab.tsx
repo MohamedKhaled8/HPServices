@@ -1,4 +1,4 @@
-import React, { Suspense, useRef, useState } from 'react';
+import React, { Suspense, useRef, useState, useMemo, useEffect } from 'react';
 import {
   UploadCloud,
   WifiOff,
@@ -10,6 +10,10 @@ import {
   EyeOff,
   Play,
   Loader2,
+  Layout,
+  Grid,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 import { useStudent } from '../../../context';
 import { useVideoUploadMachine } from '../../../modules/finalReviewVideos/application/useVideoUploadMachine';
@@ -33,11 +37,29 @@ interface FinalReviewVideosTabProps {
   ) => void;
 }
 
+type MultiviewMode = 'list' | 'split' | 'grid';
+
 function formatBytes(bytes: number): string {
   if (!bytes || bytes <= 0) return '0 MB';
   const mb = bytes / (1024 * 1024);
   if (mb >= 1024) return `${(mb / 1024).toFixed(2)} GB`;
   return `${mb.toFixed(1)} MB`;
+}
+
+function formatSpeed(bytesPerSecond: number): string {
+  if (!bytesPerSecond) return '—';
+  const mbps = bytesPerSecond / (1024 * 1024);
+  if (mbps >= 1) return `${mbps.toFixed(1)} MB/s`;
+  const kbps = bytesPerSecond / 1024;
+  return `${kbps.toFixed(0)} KB/s`;
+}
+
+function formatETA(bytesRemaining: number, bytesPerSecond: number): string {
+  if (!bytesPerSecond || bytesRemaining <= 0) return '—';
+  const seconds = Math.ceil(bytesRemaining / bytesPerSecond);
+  if (seconds < 60) return `${seconds}s`;
+  if (seconds < 3600) return `${Math.ceil(seconds / 60)}m`;
+  return `${Math.ceil(seconds / 3600)}h`;
 }
 
 const STATUS_LABELS: Record<string, string> = {
@@ -55,6 +77,11 @@ const FinalReviewVideosTab: React.FC<FinalReviewVideosTabProps> = ({ showAlert }
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [previewVideoId, setPreviewVideoId] = useState<string | null>(null);
   const [busyVideoId, setBusyVideoId] = useState<string | null>(null);
+  const [multiviewMode, setMultiviewMode] = useState<MultiviewMode>('list');
+  const [uploadStartTime, setUploadStartTime] = useState<number | null>(null);
+  const [lastProgressTime, setLastProgressTime] = useState<number>(0);
+  const [smoothedProgress, setSmoothedProgress] = useState(0);
+  const [uploadSpeed, setUploadSpeed] = useState(0);
 
   const {
     state,
@@ -77,6 +104,38 @@ const FinalReviewVideosTab: React.FC<FinalReviewVideosTabProps> = ({ showAlert }
     state.status === 'checking_folder' ||
     state.status === 'uploading' ||
     state.status === 'saving_db';
+
+  // Smooth progress interpolation
+  useEffect(() => {
+    if (state.status === 'uploading' && state.totalBytes > 0) {
+      const now = Date.now();
+      if (lastProgressTime > 0) {
+        const deltaTime = (now - lastProgressTime) / 1000;
+        const deltaBytes = state.bytesUploaded - (state.totalBytes * smoothedProgress / 100);
+        if (deltaTime > 0) {
+          setUploadSpeed(deltaBytes / deltaTime);
+        }
+      }
+      setLastProgressTime(now);
+      setSmoothedProgress(prev => {
+        const target = state.progress;
+        const diff = target - prev;
+        return prev + diff * 0.15;
+      });
+    } else if (state.status === 'idle' || state.status === 'error' || state.status === 'success') {
+      setSmoothedProgress(state.progress);
+      setUploadSpeed(0);
+      setLastProgressTime(0);
+    }
+  }, [state.status, state.progress, state.bytesUploaded, state.totalBytes, smoothedProgress, lastProgressTime]);
+
+  useEffect(() => {
+    if (state.status === 'uploading' && !uploadStartTime) {
+      setUploadStartTime(Date.now());
+    } else if (state.status !== 'uploading') {
+      setUploadStartTime(null);
+    }
+  }, [state.status, uploadStartTime]);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0] || null;
@@ -122,6 +181,9 @@ const FinalReviewVideosTab: React.FC<FinalReviewVideosTabProps> = ({ showAlert }
       setBusyVideoId(null);
     }
   };
+
+  const bytesRemaining = state.totalBytes > 0 ? state.totalBytes - state.bytesUploaded : 0;
+  const eta = formatETA(bytesRemaining, uploadSpeed);
 
   return (
     <div className="admin-content frv-container">
@@ -203,13 +265,31 @@ const FinalReviewVideosTab: React.FC<FinalReviewVideosTabProps> = ({ showAlert }
 
         {state.status !== 'idle' && (
           <div className="frv-progress-box">
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem', fontWeight: 600 }}>
+            <div className="frv-progress-label">
               <span>{STATUS_LABELS[state.status] || state.status}</span>
-              <span>{state.progress}%</span>
+              <span>{Math.round(smoothedProgress)}%</span>
             </div>
             <div className="frv-progress-track">
-              <div className="frv-progress-fill" style={{ width: `${state.progress}%` }} />
+              <div
+                className={`frv-progress-fill ${
+                  state.status === 'success' ? 'frv-progress-fill--success' :
+                  state.status === 'error' ? 'frv-progress-fill--error' :
+                  state.status === 'paused_offline' ? 'frv-progress-fill--paused' : ''
+                }`}
+                style={{ width: `${Math.max(0, Math.min(100, smoothedProgress))}%` }}
+              />
             </div>
+            {state.status === 'uploading' && (
+              <div className="frv-progress-detail">
+                <span className="frv-progress-speed">
+                  <span>⚡</span> {formatSpeed(uploadSpeed)}
+                </span>
+                <span className="frv-progress-eta">
+                  <span>⏱</span> {eta}
+                </span>
+                <span>{formatBytes(state.bytesUploaded)} / {formatBytes(state.totalBytes)}</span>
+              </div>
+            )}
             {state.errorMessage && (
               <div style={{ color: '#b91c1c', fontSize: '0.85rem', marginTop: '4px' }}>
                 {state.errorMessage}
@@ -231,7 +311,7 @@ const FinalReviewVideosTab: React.FC<FinalReviewVideosTabProps> = ({ showAlert }
             disabled={isBusy || !networkHealth.isOnline || !state.draft.file || !state.draft.title.trim()}
             onClick={() => startUpload()}
           >
-            {isBusy ? <Loader2 className="animate-spin" size={16} /> : <UploadCloud size={16} />}
+            {isBusy ? <Loader2 className="frv-btn__spinner" size={16} /> : <UploadCloud size={16} />}
             {isBusy ? 'جاري الرفع...' : 'رفع الفيديو'}
           </button>
 
@@ -263,9 +343,42 @@ const FinalReviewVideosTab: React.FC<FinalReviewVideosTabProps> = ({ showAlert }
       </div>
 
       <div className="frv-upload-card">
-        <h3 style={{ margin: 0, fontSize: '1.05rem', color: '#0f172a' }}>
-          الفيديوهات المرفوعة للمراجعة النهائية ({videos.length})
-        </h3>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.75rem' }}>
+          <h3 style={{ margin: 0, fontSize: '1.05rem', color: '#0f172a' }}>
+            الفيديوهات المرفوعة للمراجعة النهائية ({videos.length})
+          </h3>
+          <div className="frv-multiview-toggle" role="group" aria-label="وضع العرض">
+            <span style={{ fontSize: '0.8rem', color: '#64748b' }}>عرض:</span>
+            <button
+              type="button"
+              className={`frv-btn frv-btn--ghost ${multiviewMode === 'list' ? 'frv-btn--primary' : ''}`}
+              onClick={() => setMultiviewMode('list')}
+              aria-pressed={multiviewMode === 'list'}
+              title="قائمة"
+            >
+              <Layout size={15} />
+            </button>
+            <button
+              type="button"
+              className={`frv-btn frv-btn--ghost ${multiviewMode === 'split' ? 'frv-btn--primary' : ''}`}
+              onClick={() => setMultiviewMode('split')}
+              aria-pressed={multiviewMode === 'split'}
+              title="مقسوم"
+            >
+              <ChevronLeft size={15} style={{ transform: 'rotate(90deg)' }} />
+              <ChevronRight size={15} style={{ transform: 'rotate(-90deg)' }} />
+            </button>
+            <button
+              type="button"
+              className={`frv-btn frv-btn--ghost ${multiviewMode === 'grid' ? 'frv-btn--primary' : ''}`}
+              onClick={() => setMultiviewMode('grid')}
+              aria-pressed={multiviewMode === 'grid'}
+              title="شبكة"
+            >
+              <Grid size={15} />
+            </button>
+          </div>
+        </div>
 
         {isLoading ? (
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#64748b' }}>
@@ -277,71 +390,177 @@ const FinalReviewVideosTab: React.FC<FinalReviewVideosTabProps> = ({ showAlert }
             لا توجد فيديوهات مرفوعة بعد لخدمة المراجعة النهائية.
           </p>
         ) : (
-          <div className="frv-videos-grid">
-            {videos.map((video) => (
-              <article key={video.id} className="frv-video-card">
-                <div className="frv-video-stage">
-                  {previewVideoId === video.id ? (
+          <>
+            {multiviewMode === 'split' && previewVideoId && (
+              <div className="frv-multiview-container frv-multiview-container--split">
+                <div className="frv-multiview-panel">
+                  <div className="frv-multiview-panel__header">
+                    <h4 className="frv-multiview-panel__title">معاينة الفيديو</h4>
+                    <button
+                      type="button"
+                      className="frv-btn frv-btn--ghost"
+                      onClick={() => setPreviewVideoId(null)}
+                      style={{ padding: '0.35rem 0.6rem' }}
+                    >
+                      <XCircle size={14} />
+                    </button>
+                  </div>
+                  <div className="frv-multiview-panel__content" style={{ minHeight: '300px' }}>
                     <Suspense
                       fallback={
-                        <div style={{ color: '#e2e8f0', fontSize: '0.82rem' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', color: '#e2e8f0', fontSize: '0.82rem' }}>
+                          <Loader2 className="animate-spin" size={20} style={{ marginLeft: '8px' }} />
                           جاري تحميل المشغل...
                         </div>
                       }
                     >
                       <ProtectedVideoPlayer
-                        videoId={video.id}
-                        title={video.title}
+                        videoId={previewVideoId}
+                        title={videos.find(v => v.id === previewVideoId)?.title || ''}
                         fallbackWatermark="Admin Preview"
                       />
                     </Suspense>
-                  ) : (
-                    <>
-                      <div className="frv-video-preview-bg" />
-                      <button
-                        type="button"
-                        className="frv-btn frv-btn--primary"
-                        style={{ position: 'relative', zIndex: 2, borderRadius: '999px' }}
-                        onClick={() => setPreviewVideoId(video.id)}
-                      >
-                        <Play size={16} />
-                        معاينة
-                      </button>
-                    </>
-                  )}
+                  </div>
                 </div>
+                <div className="frv-multiview-panel">
+                  <div className="frv-multiview-panel__header">
+                    <h4 className="frv-multiview-panel__title">قائمة الفيديوهات</h4>
+                  </div>
+                  <div className="frv-multiview-panel__content">
+                    <div className="frv-videos-grid">
+                      {videos.map((video) => (
+                        <article
+                          key={video.id}
+                          className={`frv-video-card ${previewVideoId === video.id ? 'frv-video-card--previewing' : ''}`}
+                        >
+                          <div className="frv-video-stage">
+                            {previewVideoId === video.id ? (
+                              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', color: '#64748b', fontSize: '0.85rem' }}>
+                                يعرض في لوحة المعاينة ←
+                              </div>
+                            ) : (
+                              <>
+                                <div className="frv-video-preview-bg" />
+                                <button
+                                  type="button"
+                                  className="frv-btn frv-btn--primary"
+                                  style={{ position: 'relative', zIndex: 2, borderRadius: '999px' }}
+                                  onClick={() => setPreviewVideoId(video.id)}
+                                >
+                                  <Play size={16} />
+                                  معاينة
+                                </button>
+                              </>
+                            )}
+                          </div>
 
-                <div className="frv-video-body">
-                  <h4 className="frv-video-title">{video.title}</h4>
-                  {video.description && <p className="frv-video-desc">{video.description}</p>}
-                  <div className="frv-video-meta">
-                    <span>{formatBytes(video.fileSizeBytes)}</span>
-                    <span>• {video.isPublished ? 'منشور للطلاب' : 'مخفي'}</span>
-                  </div>
-                  <div className="frv-actions-row" style={{ marginTop: '0.6rem' }}>
-                    <button
-                      type="button"
-                      className="frv-btn frv-btn--secondary"
-                      disabled={busyVideoId === video.id}
-                      onClick={() => handleTogglePublish(video.id, video.isPublished)}
-                    >
-                      {video.isPublished ? <EyeOff size={15} /> : <Eye size={15} />}
-                      {video.isPublished ? 'إخفاء' : 'نشر'}
-                    </button>
-                    <button
-                      type="button"
-                      className="frv-btn frv-btn--danger"
-                      disabled={busyVideoId === video.id}
-                      onClick={() => handleDeleteVideo(video.id, video.title)}
-                    >
-                      <Trash2 size={15} />
-                      حذف
-                    </button>
+                          <div className="frv-video-body">
+                            <h4 className="frv-video-title">{video.title}</h4>
+                            {video.description && <p className="frv-video-desc">{video.description}</p>}
+                            <div className="frv-video-meta">
+                              <span>{formatBytes(video.fileSizeBytes)}</span>
+                              <span>• {video.isPublished ? 'منشور للطلاب' : 'مخفي'}</span>
+                            </div>
+                            <div className="frv-actions-row" style={{ marginTop: '0.6rem' }}>
+                              <button
+                                type="button"
+                                className="frv-btn frv-btn--secondary"
+                                disabled={busyVideoId === video.id}
+                                onClick={() => handleTogglePublish(video.id, video.isPublished)}
+                              >
+                                {video.isPublished ? <EyeOff size={15} /> : <Eye size={15} />}
+                                {video.isPublished ? 'إخفاء' : 'نشر'}
+                              </button>
+                              <button
+                                type="button"
+                                className="frv-btn frv-btn--danger"
+                                disabled={busyVideoId === video.id}
+                                onClick={() => handleDeleteVideo(video.id, video.title)}
+                              >
+                                <Trash2 size={15} />
+                                حذف
+                              </button>
+                            </div>
+                          </div>
+                        </article>
+                      ))}
+                    </div>
                   </div>
                 </div>
-              </article>
-            ))}
-          </div>
+              </div>
+            )}
+
+            {(multiviewMode === 'list' || multiviewMode === 'grid') && (
+              <div className={`frv-videos-grid ${multiviewMode === 'grid' ? 'frv-videos-grid--compact' : ''}`}>
+                {videos.map((video) => (
+                  <article
+                    key={video.id}
+                    className={`frv-video-card ${previewVideoId === video.id ? 'frv-video-card--previewing' : ''}`}
+                  >
+                    <div className="frv-video-stage">
+                      {previewVideoId === video.id ? (
+                        <Suspense
+                          fallback={
+                            <div style={{ color: '#e2e8f0', fontSize: '0.82rem' }}>
+                              جاري تحميل المشغل...
+                            </div>
+                          }
+                        >
+                          <ProtectedVideoPlayer
+                            videoId={video.id}
+                            title={video.title}
+                            fallbackWatermark="Admin Preview"
+                          />
+                        </Suspense>
+                      ) : (
+                        <>
+                          <div className="frv-video-preview-bg" />
+                          <button
+                            type="button"
+                            className="frv-btn frv-btn--primary"
+                            style={{ position: 'relative', zIndex: 2, borderRadius: '999px' }}
+                            onClick={() => setPreviewVideoId(video.id)}
+                          >
+                            <Play size={16} />
+                            معاينة
+                          </button>
+                        </>
+                      )}
+                    </div>
+
+                    <div className="frv-video-body">
+                      <h4 className="frv-video-title">{video.title}</h4>
+                      {video.description && <p className="frv-video-desc">{video.description}</p>}
+                      <div className="frv-video-meta">
+                        <span>{formatBytes(video.fileSizeBytes)}</span>
+                        <span>• {video.isPublished ? 'منشور للطلاب' : 'مخفي'}</span>
+                      </div>
+                      <div className="frv-actions-row" style={{ marginTop: '0.6rem' }}>
+                        <button
+                          type="button"
+                          className="frv-btn frv-btn--secondary"
+                          disabled={busyVideoId === video.id}
+                          onClick={() => handleTogglePublish(video.id, video.isPublished)}
+                        >
+                          {video.isPublished ? <EyeOff size={15} /> : <Eye size={15} />}
+                          {video.isPublished ? 'إخفاء' : 'نشر'}
+                        </button>
+                        <button
+                          type="button"
+                          className="frv-btn frv-btn--danger"
+                          disabled={busyVideoId === video.id}
+                          onClick={() => handleDeleteVideo(video.id, video.title)}
+                        >
+                          <Trash2 size={15} />
+                          حذف
+                        </button>
+                      </div>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
+          </>
         )}
       </div>
     </div>

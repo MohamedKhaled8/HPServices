@@ -43,6 +43,19 @@ interface CatalogDocShape {
   updatedAt?: unknown;
 }
 
+function sanitizeForFirestore<T extends Record<string, unknown>>(obj: T): T {
+  const sanitized: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(obj)) {
+    if (value === undefined) continue;
+    if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
+      sanitized[key] = sanitizeForFirestore(value as Record<string, unknown>);
+    } else {
+      sanitized[key] = value;
+    }
+  }
+  return sanitized as T;
+}
+
 function normalizeCatalogItems(raw: unknown): FinalReviewVideoCatalogItem[] {
   if (!Array.isArray(raw)) return [];
   return raw
@@ -98,10 +111,13 @@ export class FirestoreFinalReviewVideosRepository implements IFinalReviewVideosR
     }
 
     // 1. Persist protected Drive source reference (Admin/Backend only)
-    await setDoc(this.getSourceDocRef(sourceRecord.videoId), {
-      ...sourceRecord,
-      updatedAtServer: serverTimestamp(),
-    });
+    await setDoc(
+      this.getSourceDocRef(sourceRecord.videoId),
+      sanitizeForFirestore({
+        ...sourceRecord,
+        updatedAtServer: serverTimestamp(),
+      })
+    );
 
     // 2. Persist student-safe catalog metadata (no Drive IDs or raw links)
     const catalogRef = this.getCatalogDocRef();
@@ -117,12 +133,12 @@ export class FirestoreFinalReviewVideosRepository implements IFinalReviewVideosR
 
     await setDoc(
       catalogRef,
-      {
+      sanitizeForFirestore({
         serviceId: FINAL_REVIEW_SERVICE_ID,
         serviceKey: FINAL_REVIEW_SERVICE_KEY,
         items: nextItems,
         updatedAt: serverTimestamp(),
-      },
+      }),
       { merge: true }
     );
   }
@@ -149,12 +165,12 @@ export class FirestoreFinalReviewVideosRepository implements IFinalReviewVideosR
 
     await setDoc(
       catalogRef,
-      {
+      sanitizeForFirestore({
         serviceId: FINAL_REVIEW_SERVICE_ID,
         serviceKey: FINAL_REVIEW_SERVICE_KEY,
         items: nextItems,
         updatedAt: serverTimestamp(),
-      },
+      }),
       { merge: true }
     );
   }
@@ -178,12 +194,12 @@ export class FirestoreFinalReviewVideosRepository implements IFinalReviewVideosR
       const nextItems = existingItems.filter((item) => item.id !== videoId);
       await setDoc(
         catalogRef,
-        {
+        sanitizeForFirestore({
           serviceId: FINAL_REVIEW_SERVICE_ID,
           serviceKey: FINAL_REVIEW_SERVICE_KEY,
           items: nextItems,
           updatedAt: serverTimestamp(),
-        },
+        }),
         { merge: true }
       );
     }
