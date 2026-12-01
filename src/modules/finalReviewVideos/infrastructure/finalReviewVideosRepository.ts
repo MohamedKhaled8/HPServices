@@ -43,15 +43,22 @@ interface CatalogDocShape {
   updatedAt?: unknown;
 }
 
-function sanitizeForFirestore<T extends Record<string, unknown>>(obj: T): T {
+function sanitizeForFirestore<T>(value: T): T {
+  if (value === null || value === undefined || typeof value !== 'object') {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => sanitizeForFirestore(item)) as unknown as T;
+  }
+  // Preserve non-plain objects such as Firestore serverTimestamp() sentinels
+  const proto = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null) {
+    return value;
+  }
   const sanitized: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(obj)) {
-    if (value === undefined) continue;
-    if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
-      sanitized[key] = sanitizeForFirestore(value as Record<string, unknown>);
-    } else {
-      sanitized[key] = value;
-    }
+  for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+    if (entry === undefined) continue;
+    sanitized[key] = sanitizeForFirestore(entry);
   }
   return sanitized as T;
 }
@@ -66,6 +73,7 @@ function normalizeCatalogItems(raw: unknown): FinalReviewVideoCatalogItem[] {
         String((item as FinalReviewVideoCatalogItem).serviceId) === FINAL_REVIEW_SERVICE_ID &&
         (item as FinalReviewVideoCatalogItem).serviceKey === FINAL_REVIEW_SERVICE_KEY
     )
+    .map((item) => sanitizeForFirestore(item))
     .sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || b.createdAt.localeCompare(a.createdAt));
 }
 

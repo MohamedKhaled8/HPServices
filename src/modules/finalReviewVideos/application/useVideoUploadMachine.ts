@@ -166,7 +166,9 @@ export function useVideoUploadMachine(deps?: UseVideoUploadMachineDeps) {
           fileName: uploadResult.fileName,
           mimeType: uploadResult.mimeType,
           fileSizeBytes: uploadResult.fileSizeBytes,
-          durationSeconds: draft.durationSeconds,
+          ...(typeof draft.durationSeconds === 'number'
+            ? { durationSeconds: draft.durationSeconds }
+            : {}),
           folderName: FINAL_REVIEW_VIDEOS_FOLDER_NAME,
           order: Date.now(),
           isPublished: true,
@@ -182,7 +184,9 @@ export function useVideoUploadMachine(deps?: UseVideoUploadMachineDeps) {
           driveFileId: uploadResult.driveFileId,
           driveFolderId: uploadResult.driveFolderId,
           folderName: FINAL_REVIEW_VIDEOS_FOLDER_NAME,
-          driveWebViewLink: uploadResult.driveWebViewLink,
+          ...(uploadResult.driveWebViewLink
+            ? { driveWebViewLink: uploadResult.driveWebViewLink }
+            : {}),
           createdAt: nowIso,
           updatedAt: nowIso,
           createdBy: adminEmail,
