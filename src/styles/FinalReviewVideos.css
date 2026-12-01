@@ -208,8 +208,14 @@
 
 .frv-videos-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
-  gap: 1.25rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr));
+  gap: 1.5rem;
+  width: 100%;
+}
+
+.frv-videos-grid--single {
+  grid-template-columns: minmax(0, 820px);
+  justify-content: center;
 }
 
 .frv-videos-grid--compact {
@@ -224,12 +230,22 @@
   overflow: hidden;
   display: flex;
   flex-direction: column;
+  width: 100%;
   box-shadow: 0 4px 14px rgba(15, 23, 42, 0.05);
+}
+
+.frv-video-card--active {
+  grid-column: 1 / -1;
+  max-width: 860px;
+  width: 100%;
+  margin-inline: auto;
 }
 
 .frv-video-stage {
   position: relative;
+  width: 100%;
   aspect-ratio: 16 / 9;
+  min-height: 220px;
   background: #0c101c;
   display: flex;
   align-items: center;

@@ -98,7 +98,7 @@ const ServiceCard: React.FC<ServiceCardProps> = ({ service, onClick }) => {
         <div className="lottie-icon-wrapper" style={{
           width: '120px',
           height: '120px',
-          margin: '-30px auto -10px',
+          margin: '0 auto -8px',
           pointerEvents: 'none',
           position: 'relative',
           zIndex: 2

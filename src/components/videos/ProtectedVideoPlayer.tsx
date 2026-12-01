@@ -106,7 +106,7 @@ const ProtectedVideoPlayer: React.FC<ProtectedVideoPlayerProps> = ({
     return (
       <div className="frv-player-shell" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#e2e8f0', gap: '8px' }}>
         <Loader2 className="animate-spin" size={22} />
-        <span style={{ fontSize: '0.85rem' }}>جاري تأمين وتشغيل الفيديو...</span>
+        <span style={{ fontSize: '0.85rem' }}>جاري تحميل الفيديو...</span>
       </div>
     );
   }

@@ -76,12 +76,15 @@ const FinalReviewVideosSection: React.FC<FinalReviewVideosSectionProps> = ({ ser
         )}
       </div>
 
-      <div className="frv-videos-grid">
+      <div className={`frv-videos-grid ${videos.length === 1 ? 'frv-videos-grid--single' : ''}`}>
         {videos.map((video) => {
           const isPlayingThis = access.isUnlocked && activeVideoId === video.id;
 
           return (
-            <article key={video.id} className="frv-video-card">
+            <article
+              key={video.id}
+              className={`frv-video-card ${isPlayingThis ? 'frv-video-card--active' : ''}`}
+            >
               <div className="frv-video-stage">
                 {isPlayingThis ? (
                   <Suspense

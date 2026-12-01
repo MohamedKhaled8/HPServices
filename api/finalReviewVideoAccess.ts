@@ -11,7 +11,9 @@ import {
 
 const FINAL_REVIEW_SERVICE_ID = '8';
 const FINAL_REVIEW_SOURCES_COLLECTION = 'finalReviewVideoSources';
+const FINAL_REVIEW_VIDEOS_FOLDER_NAME = 'فيديوز';
 const STREAM_TOKEN_TTL_MS = 15 * 60 * 1000; // 15 minutes
+const DEFAULT_FIREBASE_PROJECT_ID = 'hpservices-29a44';
 
 export interface FinalReviewStreamTokenPayload {
   uid: string;
@@ -28,6 +30,195 @@ export function signFinalReviewStreamToken(payload: FinalReviewStreamTokenPayloa
     .update(`frv:${body}`)
     .digest('base64url');
   return `${body}.${sig}`;
+}
+
+function getFirebaseProjectId(): string {
+  return (
+    process.env.FIREBASE_PROJECT_ID ||
+    process.env.VITE_FIREBASE_PROJECT_ID ||
+    DEFAULT_FIREBASE_PROJECT_ID
+  );
+}
+
+function getFirebaseWebApiKey(): string {
+  return (
+    process.env.FIREBASE_API_KEY ||
+    process.env.VITE_FIREBASE_API_KEY ||
+    ''
+  );
+}
+
+function isApprovedStatusValue(status: unknown): boolean {
+  const normalized = String(status || '').trim().toLowerCase();
+  return normalized === 'completed' || normalized === 'approved';
+}
+
+interface VerifiedUser {
+  uid: string;
+  email: string;
+}
+
+async function verifyIdTokenViaRest(idToken: string): Promise<VerifiedUser | null> {
+  const apiKey = getFirebaseWebApiKey();
+  if (!apiKey) return null;
+
+  const res = await fetch(
+    `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(apiKey)}`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ idToken }),
+    }
+  );
+  if (!res.ok) return null;
+  const data = (await res.json()) as {
+    users?: Array<{ localId?: string; email?: string }>;
+  };
+  const user = data?.users?.[0];
+  if (!user?.localId) return null;
+  return { uid: user.localId, email: user.email || '' };
+}
+
+async function checkEntitlementViaFirestoreRest(
+  uid: string,
+  idToken: string
+): Promise<{ isAdmin: boolean; isApprovedSubscriber: boolean }> {
+  const projectId = getFirebaseProjectId();
+  const baseUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/(default)/documents`;
+  const headers = {
+    Authorization: `Bearer ${idToken}`,
+    'Content-Type': 'application/json',
+  };
+
+  // 1. Check admins/{uid}
+  const adminRes = await fetch(`${baseUrl}/admins/${encodeURIComponent(uid)}`, { headers });
+  if (adminRes.ok) {
+    return { isAdmin: true, isApprovedSubscriber: true };
+  }
+
+  // 2. Query serviceRequests_8 where studentId == uid
+  const queryRes = await fetch(`${baseUrl}:runQuery`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      structuredQuery: {
+        from: [{ collectionId: `serviceRequests_${FINAL_REVIEW_SERVICE_ID}` }],
+        where: {
+          fieldFilter: {
+            field: { fieldPath: 'studentId' },
+            op: 'EQUAL',
+            value: { stringValue: uid },
+          },
+        },
+      },
+    }),
+  });
+
+  if (!queryRes.ok) {
+    return { isAdmin: false, isApprovedSubscriber: false };
+  }
+
+  const rows = (await queryRes.json()) as Array<{
+    document?: { fields?: { status?: { stringValue?: string } } };
+  }>;
+
+  const isApprovedSubscriber = rows.some((row) =>
+    isApprovedStatusValue(row?.document?.fields?.status?.stringValue)
+  );
+
+  return { isAdmin: false, isApprovedSubscriber };
+}
+
+async function getServerDriveAccessToken(): Promise<string> {
+  const clientId = process.env.GOOGLE_DRIVE_CLIENT_ID || process.env.VITE_GOOGLE_DRIVE_CLIENT_ID;
+  const clientSecret =
+    process.env.GOOGLE_DRIVE_CLIENT_SECRET || process.env.VITE_GOOGLE_DRIVE_CLIENT_SECRET;
+  const refreshToken =
+    process.env.GOOGLE_DRIVE_REFRESH_TOKEN || process.env.VITE_GOOGLE_DRIVE_REFRESH_TOKEN;
+
+  if (!clientId || !clientSecret || !refreshToken) {
+    throw new Error('Google Drive credentials missing on server');
+  }
+
+  const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      client_id: clientId,
+      client_secret: clientSecret,
+      refresh_token: refreshToken,
+      grant_type: 'refresh_token',
+    }),
+  });
+
+  if (!tokenRes.ok) {
+    throw new Error(`Drive token refresh failed (${tokenRes.status})`);
+  }
+
+  const data = (await tokenRes.json()) as { access_token: string };
+  return data.access_token;
+}
+
+async function resolveDriveFileIdViaCatalogFallback(
+  videoId: string,
+  idToken: string
+): Promise<string | null> {
+  const projectId = getFirebaseProjectId();
+  const catalogUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/(default)/documents/config/finalReviewVideos`;
+  const catalogRes = await fetch(catalogUrl, {
+    headers: { Authorization: `Bearer ${idToken}` },
+  });
+  if (!catalogRes.ok) return null;
+
+  const docJson = (await catalogRes.json()) as {
+    fields?: {
+      items?: {
+        arrayValue?: {
+          values?: Array<{
+            mapValue?: {
+              fields?: Record<string, { stringValue?: string }>;
+            };
+          }>;
+        };
+      };
+    };
+  };
+
+  const items = docJson?.fields?.items?.arrayValue?.values || [];
+  const match = items.find(
+    (entry) =>
+      entry?.mapValue?.fields?.id?.stringValue === videoId &&
+      entry?.mapValue?.fields?.serviceId?.stringValue === FINAL_REVIEW_SERVICE_ID
+  );
+
+  const fileName = match?.mapValue?.fields?.fileName?.stringValue;
+  if (!fileName) return null;
+
+  const driveToken = await getServerDriveAccessToken();
+  const escapedFolder = FINAL_REVIEW_VIDEOS_FOLDER_NAME.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+  const folderQuery = encodeURIComponent(
+    `name = '${escapedFolder}' and mimeType = 'application/vnd.google-apps.folder' and trashed = false`
+  );
+  const folderRes = await fetch(
+    `https://www.googleapis.com/drive/v3/files?q=${folderQuery}&fields=files(id)&pageSize=1`,
+    { headers: { Authorization: `Bearer ${driveToken}` } }
+  );
+  if (!folderRes.ok) return null;
+  const folderJson = (await folderRes.json()) as { files?: Array<{ id?: string }> };
+  const folderId = folderJson?.files?.[0]?.id;
+  if (!folderId) return null;
+
+  const escapedFile = fileName.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+  const fileQuery = encodeURIComponent(
+    `name = '${escapedFile}' and '${folderId}' in parents and trashed = false`
+  );
+  const fileRes = await fetch(
+    `https://www.googleapis.com/drive/v3/files?q=${fileQuery}&fields=files(id)&pageSize=1`,
+    { headers: { Authorization: `Bearer ${driveToken}` } }
+  );
+  if (!fileRes.ok) return null;
+  const fileJson = (await fileRes.json()) as { files?: Array<{ id?: string }> };
+  return fileJson?.files?.[0]?.id || null;
 }
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
@@ -58,26 +249,68 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       });
     }
 
-    initTelemetryFirebaseAdmin();
-    const decoded = await getAuth().verifyIdToken(idToken);
-    const uid = decoded.uid;
-    const db = getFirestore();
-
-    // 1. Check Admin OR approved Final Review subscription (`serviceRequests_8`)
-    const adminSnap = await db.collection('admins').doc(uid).get();
-    const isAdmin = adminSnap.exists;
-
+    let uid = '';
+    let userEmail = '';
+    let isAdmin = false;
     let isApprovedSubscriber = false;
-    if (!isAdmin) {
-      const reqSnap = await db
-        .collection(`serviceRequests_${FINAL_REVIEW_SERVICE_ID}`)
-        .where('studentId', '==', uid)
-        .get();
+    let driveFileId: string | null = null;
+    let adminSdkAvailable = false;
 
-      isApprovedSubscriber = reqSnap.docs.some((docSnap) => {
-        const status = String(docSnap.data()?.status || '').trim().toLowerCase();
-        return status === 'completed' || status === 'approved';
-      });
+    try {
+      initTelemetryFirebaseAdmin();
+      adminSdkAvailable = true;
+    } catch {
+      adminSdkAvailable = false;
+    }
+
+    if (adminSdkAvailable) {
+      const decoded = await getAuth().verifyIdToken(idToken);
+      uid = decoded.uid;
+      userEmail = decoded.email || '';
+
+      const db = getFirestore();
+      const adminSnap = await db.collection('admins').doc(uid).get();
+      isAdmin = adminSnap.exists;
+
+      if (!isAdmin) {
+        const reqSnap = await db
+          .collection(`serviceRequests_${FINAL_REVIEW_SERVICE_ID}`)
+          .where('studentId', '==', uid)
+          .get();
+
+        isApprovedSubscriber = reqSnap.docs.some((docSnap) =>
+          isApprovedStatusValue(docSnap.data()?.status)
+        );
+      }
+
+      if (isAdmin || isApprovedSubscriber) {
+        const sourceSnap = await db.collection(FINAL_REVIEW_SOURCES_COLLECTION).doc(videoId).get();
+        if (sourceSnap.exists) {
+          const sourceData = sourceSnap.data() as { serviceId?: string; driveFileId?: string };
+          if (String(sourceData?.serviceId || '') === FINAL_REVIEW_SERVICE_ID && sourceData?.driveFileId) {
+            driveFileId = sourceData.driveFileId;
+          }
+        }
+      }
+    } else {
+      // Fallback when Firebase Admin service account env vars are not configured on server
+      const verified = await verifyIdTokenViaRest(idToken);
+      if (!verified) {
+        return res.status(401).json({
+          authorized: false,
+          reason: 'انتهت جلسة تسجيل الدخول. يرجى إعادة تسجيل الدخول.',
+        });
+      }
+      uid = verified.uid;
+      userEmail = verified.email;
+
+      const entitlement = await checkEntitlementViaFirestoreRest(uid, idToken);
+      isAdmin = entitlement.isAdmin;
+      isApprovedSubscriber = entitlement.isApprovedSubscriber;
+
+      if (isAdmin || isApprovedSubscriber) {
+        driveFileId = await resolveDriveFileIdViaCatalogFallback(videoId, idToken);
+      }
     }
 
     if (!isAdmin && !isApprovedSubscriber) {
@@ -87,24 +320,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       });
     }
 
-    // 2. Resolve protected Drive file ID from admin-only collection
-    const sourceSnap = await db.collection(FINAL_REVIEW_SOURCES_COLLECTION).doc(videoId).get();
-    if (!sourceSnap.exists) {
+    if (!driveFileId) {
       return res.status(404).json({
         authorized: false,
-        reason: 'الفيديو غير موجود.',
-      });
-    }
-
-    const sourceData = sourceSnap.data() as {
-      serviceId?: string;
-      driveFileId?: string;
-    };
-
-    if (String(sourceData?.serviceId || '') !== FINAL_REVIEW_SERVICE_ID || !sourceData?.driveFileId) {
-      return res.status(403).json({
-        authorized: false,
-        reason: 'مصدر الفيديو غير صالح لخدمة المراجعة النهائية.',
+        reason: 'تعذر العثور على مصدر الفيديو.',
       });
     }
 
@@ -113,11 +332,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       uid,
       videoId,
       serviceId: FINAL_REVIEW_SERVICE_ID,
-      driveFileId: sourceData.driveFileId,
+      driveFileId,
       exp,
     });
 
-    const watermarkLabel = sanitizeText(decoded.email || uid.slice(0, 8), 80);
+    const watermarkLabel = sanitizeText(userEmail || uid.slice(0, 8), 80);
 
     return res.status(200).json({
       authorized: true,

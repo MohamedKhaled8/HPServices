@@ -527,10 +527,14 @@ body {
   }
 
   .card-title {
-    font-size: 10px !important;
-    line-height: 1.2 !important;
+    font-size: 11px !important;
+    line-height: 1.35 !important;
     font-weight: 700 !important;
     margin-top: 4px !important;
+    margin-bottom: 0 !important;
+    padding: 0 2px;
+    min-width: 0;
+    overflow-wrap: break-word;
   }
 
   .card-desc,
@@ -1051,6 +1055,7 @@ lottie-player {
   overflow: visible;
   height: 100%;
   min-height: 320px;
+  min-width: 0;
   transform: translateZ(0);
   will-change: transform;
 }
@@ -1119,9 +1124,11 @@ lottie-player {
   text-align: center !important;
   /* يجبر النص على التمركز حتى لو كان سطرين */
   width: 100%;
-  line-height: 1.4;
+  min-width: 0;
+  line-height: 1.45;
   overflow: visible;
   white-space: normal;
+  overflow-wrap: break-word;
 }
 
 .card-desc {
