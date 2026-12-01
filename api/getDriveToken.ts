@@ -44,14 +44,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         });
 
         if (!tokenResponse.ok) {
-            const errData = await tokenResponse.json().catch(() => ({}));
+            const errData = await tokenResponse.json().catch(() => ({})) as { error_description?: string; error?: string };
             const errMessage = errData.error_description || errData.error || tokenResponse.statusText;
             return res.status(tokenResponse.status).json({
                 error: `Failed to refresh token: ${errMessage}`,
             });
         }
 
-        const tokenData = await tokenResponse.json();
+        const tokenData = await tokenResponse.json() as { access_token: string; expires_in?: number };
 
         return res.status(200).json({
             accessToken: tokenData.access_token,

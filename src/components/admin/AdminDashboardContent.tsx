@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { Suspense } from 'react';
 import type { AdminDashboardContextType } from '../../hooks/useAdminDashboard';
 import AssignmentsManagementPage from '../../page/AssignmentsManagementPage';
 import AdminAssistantTab from './AdminAssistantTab';
@@ -19,6 +19,8 @@ import DigitalTransformationConfigTab from './configs/DigitalTransformationConfi
 import ElectronicPaymentCodesTab from './codes/ElectronicPaymentCodesTab';
 import AdminStatisticsTab from './AdminStatisticsTab';
 import { resolveHeroBackgroundImages } from '../../utils/backgroundImages';
+
+const FinalReviewVideosTab = React.lazy(() => import('./videos/FinalReviewVideosTab'));
 
 interface AdminDashboardContentProps {
   dashboard: AdminDashboardContextType;
@@ -155,6 +157,12 @@ export const AdminDashboardContent: React.FC<AdminDashboardContentProps> = ({
       {activeTab === 'certificates' && <CertificatesConfigTab showAlert={showAlert} />}
 
       {activeTab === 'finalReview' && <FinalReviewConfigTab showAlert={showAlert} />}
+
+      {activeTab === 'finalReviewVideos' && (
+        <Suspense fallback={<div className="admin-content">جاري تحميل قسم رفع الفيديوهات...</div>}>
+          <FinalReviewVideosTab showAlert={showAlert} />
+        </Suspense>
+      )}
 
       {activeTab === 'graduationProject' && (
         <GraduationProjectConfigTab showAlert={showAlert} />

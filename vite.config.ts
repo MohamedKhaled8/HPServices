@@ -55,15 +55,9 @@ export default defineConfig({
     open: false,
     proxy: {
       '/api': {
-        target: 'http://localhost:3001',
+        target: 'http://localhost:3000',
         changeOrigin: true,
         secure: false,
-        bypass(req) {
-          if (req.url?.startsWith('/api/telemetry')) {
-            return req.url
-          }
-          return undefined
-        },
       }
     }
   }

@@ -56,6 +56,10 @@ service cloud.firestore {
     }
 
     // 6. الإعدادات العامة والأخبار والمقالات (تُقرأ بواسطة المتصفح، ولكن تُعدل بالأدمن)
+    match /finalReviewVideoSources/{videoId} {
+      // مراجع Google Drive الحساسة للفيديوهات: للأدمن والسيرفر فقط
+      allow read, write: if isAdmin();
+    }
     match /news/{newsId} {
       allow read: if true;
       allow write: if isAdmin();

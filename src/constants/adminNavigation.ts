@@ -16,7 +16,8 @@ import {
   MessageSquare,
   Bot,
   Brain,
-  Database
+  Database,
+  Video
 } from 'lucide-react';
 
 export type AdminTabId =
@@ -29,6 +30,7 @@ export type AdminTabId =
   | 'digitalTransformationCodes'
   | 'electronicPaymentCodes'
   | 'finalReview'
+  | 'finalReviewVideos'
   | 'graduationProject'
   | 'statementEnrollment'
   | 'users'
@@ -78,6 +80,7 @@ const ADMIN_NAVIGATION: AdminNavGroup[] = [
       // { id: 'digitalTransformationCodes', label: 'كود تحول', icon: Zap, kind: 'tab' }, // معطل مؤقتاً لتوفير الأداء والريكويستات (الكود محفوظ بالكامل)
       { id: 'electronicPaymentCodes', label: 'اكواد مصاريف', icon: CreditCard, kind: 'tab' },
       { id: 'finalReview', label: 'مراجعة', icon: Search, kind: 'tab' },
+      { id: 'finalReviewVideos', label: 'رفع الفيديوهات', icon: Video, kind: 'tab' },
       { id: 'graduationProject', label: 'مشروع', icon: GraduationCap, kind: 'tab' },
       { id: 'statementEnrollment', label: 'إفادة وإثبات قيد', icon: FileCheck, kind: 'tab' },
       { id: 'services', label: 'إدارة الخدمات', icon: Settings, kind: 'tab' },

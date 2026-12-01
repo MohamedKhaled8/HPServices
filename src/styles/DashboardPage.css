@@ -543,19 +543,26 @@ body {
 @media (min-width: 641px) and (max-width: 1023px) {
   .hero-pure {
     height: 550px !important;
-    /* Larger header for tablet */
   }
 
   .services-grid {
     grid-template-columns: repeat(2, 1fr) !important;
-    /* 2 Columns for tablet */
     gap: 20px !important;
     padding: 0 20px !important;
   }
 
   .service-card-premium {
     padding: 25px 20px !important;
-    min-height: 180px !important;
+    min-height: 220px !important;
+  }
+
+  .service-card-premium .service-icon-wrapper {
+    margin-bottom: 20px !important;
+  }
+
+  .card-title {
+    font-size: 18px !important;
+    margin-bottom: 12px !important;
   }
 
   .card-desc {
@@ -565,6 +572,16 @@ body {
     -webkit-box-orient: vertical;
     overflow: hidden;
     font-size: 13px !important;
+    margin-bottom: 20px !important;
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .card-action-oval {
+    font-size: 14px !important;
+    padding: 10px 20px !important;
   }
 }
 
@@ -1033,8 +1050,15 @@ lottie-player {
   cursor: pointer;
   overflow: visible;
   height: 100%;
+  min-height: 320px;
   transform: translateZ(0);
   will-change: transform;
+}
+
+/* Ensure icon wrapper inside card has proper spacing */
+.service-card-premium .service-icon-wrapper {
+  margin-bottom: 24px;
+  flex-shrink: 0;
 }
 
 /* Glassy Top Indicator */
@@ -1090,22 +1114,30 @@ lottie-player {
   font-size: 20px;
   font-weight: 800;
   color: #1e293b;
-  margin-bottom: 12px;
+  margin-bottom: 16px;
   transition: color 0.3s;
   text-align: center !important;
   /* يجبر النص على التمركز حتى لو كان سطرين */
   width: 100%;
+  line-height: 1.4;
+  overflow: visible;
+  white-space: normal;
 }
 
 .card-desc {
   font-size: 15px;
   color: #64748b;
   line-height: 1.7;
-  margin-bottom: 28px;
+  margin-bottom: 24px;
   opacity: 0.9;
   text-align: center !important;
   /* ضمان التوسيط للوصف أيضاً */
   width: 100%;
+  overflow: visible;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .card-action-oval {
@@ -1121,6 +1153,7 @@ lottie-player {
   gap: 10px;
   transition: all 0.3s;
   border: 1.5px solid transparent;
+  white-space: nowrap;
 }
 
 .service-card-premium:hover .card-action-oval {
@@ -1128,6 +1161,17 @@ lottie-player {
   color: white;
   padding: 12px 28px;
   box-shadow: 0 8px 15px rgba(0, 0, 0, 0.1);
+}
+
+/* Disabled state consistency */
+.service-card-premium.service-disabled .card-action-oval {
+  color: #94a3b8;
+  border-color: rgba(148, 163, 184, 0.3);
+  background: transparent;
+}
+
+.service-card-premium.service-disabled .card-action-oval span {
+  color: #94a3b8;
 }
 
 .service-card-premium::after {

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, Suspense } from 'react';
 import { createPortal } from 'react-dom';
 import { useStudent } from '../context';
 import { SERVICES, STATEMENT_ENROLLMENT_PRICE } from '../constants/services';
@@ -12,6 +12,10 @@ import { logger } from '../utils/logger';
 import { areAssignmentsMutuallyExclusive } from '../utils/assignmentClassifier';
 import { getServicePaymentNumber } from '../utils/servicePaymentNumber';
 import '../styles/ServiceDetailsPage.css';
+
+const FinalReviewVideosSection = React.lazy(
+    () => import('../components/videos/FinalReviewVideosSection')
+);
 
 /** واتساب متابعة الطلب بعد التقديم — الرقم: +20 10 50889596 */
 const POST_SUBMIT_WHATSAPP_MSISDN = '201050889596';
@@ -921,6 +925,11 @@ ${transferLine}تم التقديم علي خدمه ( ${serviceTitle} )
 
             <form onSubmit={handleSubmit} className="details-form" noValidate>
                 <div className="details-container">
+                    {service.id === '8' && (
+                        <Suspense fallback={null}>
+                            <FinalReviewVideosSection serviceId={service.id} />
+                        </Suspense>
+                    )}
                     {service.id === '5' && assignmentsConfig && (
                         <section
                             id="assignments-selection-section"

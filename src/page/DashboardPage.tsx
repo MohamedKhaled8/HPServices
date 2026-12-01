@@ -572,7 +572,7 @@ const DashboardPage: React.FC<DashboardPageProps> = ({
                       opacity: !isClickable ? 0.78 : 1
                     } as React.CSSProperties}
                   >
-                    <div className="service-icon mb-4 transform transition-transform duration-300 group-hover:scale-110">
+                    <div className="service-icon transform transition-transform duration-300 group-hover:scale-110">
                       {renderServiceIcon(service.id, service.icon)}
                     </div>
                     <h3 className="card-title">{service.nameAr}</h3>

@@ -1,0 +1,204 @@
+import {
+  doc,
+  getDoc,
+  setDoc,
+  deleteDoc,
+  onSnapshot,
+  serverTimestamp,
+} from 'firebase/firestore';
+import { db } from '../../../config/firebase.ts';
+import {
+  FINAL_REVIEW_SERVICE_ID,
+  FINAL_REVIEW_SERVICE_KEY,
+  FINAL_REVIEW_VIDEOS_CONFIG_COLLECTION,
+  FINAL_REVIEW_VIDEOS_CONFIG_DOC,
+  FINAL_REVIEW_VIDEO_SOURCES_COLLECTION,
+} from '../domain/constants.ts';
+import type {
+  FinalReviewVideoCatalogItem,
+  FinalReviewVideoSourceRecord,
+} from '../domain/types.ts';
+
+export interface IFinalReviewVideosRepository {
+  subscribeCatalog(
+    onUpdate: (items: FinalReviewVideoCatalogItem[]) => void,
+    onError?: (error: Error) => void
+  ): () => void;
+  saveVideoRecord(
+    catalogItem: FinalReviewVideoCatalogItem,
+    sourceRecord: FinalReviewVideoSourceRecord
+  ): Promise<void>;
+  updateVideoCatalogItem(
+    videoId: string,
+    patch: Partial<Pick<FinalReviewVideoCatalogItem, 'title' | 'description' | 'isPublished' | 'order'>>
+  ): Promise<void>;
+  deleteVideoRecord(videoId: string): Promise<string | null>;
+  getVideoSourceForAdmin(videoId: string): Promise<FinalReviewVideoSourceRecord | null>;
+}
+
+interface CatalogDocShape {
+  serviceId: string;
+  serviceKey: string;
+  items?: FinalReviewVideoCatalogItem[];
+  updatedAt?: unknown;
+}
+
+function normalizeCatalogItems(raw: unknown): FinalReviewVideoCatalogItem[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter(
+      (item): item is FinalReviewVideoCatalogItem =>
+        Boolean(item) &&
+        typeof item === 'object' &&
+        String((item as FinalReviewVideoCatalogItem).serviceId) === FINAL_REVIEW_SERVICE_ID &&
+        (item as FinalReviewVideoCatalogItem).serviceKey === FINAL_REVIEW_SERVICE_KEY
+    )
+    .sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || b.createdAt.localeCompare(a.createdAt));
+}
+
+export class FirestoreFinalReviewVideosRepository implements IFinalReviewVideosRepository {
+  private getCatalogDocRef() {
+    return doc(db, FINAL_REVIEW_VIDEOS_CONFIG_COLLECTION, FINAL_REVIEW_VIDEOS_CONFIG_DOC);
+  }
+
+  private getSourceDocRef(videoId: string) {
+    return doc(db, FINAL_REVIEW_VIDEO_SOURCES_COLLECTION, videoId);
+  }
+
+  public subscribeCatalog(
+    onUpdate: (items: FinalReviewVideoCatalogItem[]) => void,
+    onError?: (error: Error) => void
+  ): () => void {
+    return onSnapshot(
+      this.getCatalogDocRef(),
+      (snap) => {
+        if (!snap.exists()) {
+          onUpdate([]);
+          return;
+        }
+        const data = snap.data() as CatalogDocShape;
+        onUpdate(normalizeCatalogItems(data?.items));
+      },
+      (err) => {
+        onError?.(err instanceof Error ? err : new Error(String(err)));
+      }
+    );
+  }
+
+  public async saveVideoRecord(
+    catalogItem: FinalReviewVideoCatalogItem,
+    sourceRecord: FinalReviewVideoSourceRecord
+  ): Promise<void> {
+    if (
+      catalogItem.serviceId !== FINAL_REVIEW_SERVICE_ID ||
+      catalogItem.serviceKey !== FINAL_REVIEW_SERVICE_KEY ||
+      sourceRecord.serviceId !== FINAL_REVIEW_SERVICE_ID
+    ) {
+      throw new Error('نطاق الفيديو يجب أن يكون حصرياً لخدمة المراجعة النهائية.');
+    }
+
+    // 1. Persist protected Drive source reference (Admin/Backend only)
+    await setDoc(this.getSourceDocRef(sourceRecord.videoId), {
+      ...sourceRecord,
+      updatedAtServer: serverTimestamp(),
+    });
+
+    // 2. Persist student-safe catalog metadata (no Drive IDs or raw links)
+    const catalogRef = this.getCatalogDocRef();
+    const snap = await getDoc(catalogRef);
+    const existingItems = snap.exists()
+      ? normalizeCatalogItems((snap.data() as CatalogDocShape)?.items)
+      : [];
+
+    const nextItems = [
+      catalogItem,
+      ...existingItems.filter((item) => item.id !== catalogItem.id),
+    ];
+
+    await setDoc(
+      catalogRef,
+      {
+        serviceId: FINAL_REVIEW_SERVICE_ID,
+        serviceKey: FINAL_REVIEW_SERVICE_KEY,
+        items: nextItems,
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
+  }
+
+  public async updateVideoCatalogItem(
+    videoId: string,
+    patch: Partial<Pick<FinalReviewVideoCatalogItem, 'title' | 'description' | 'isPublished' | 'order'>>
+  ): Promise<void> {
+    const catalogRef = this.getCatalogDocRef();
+    const snap = await getDoc(catalogRef);
+    if (!snap.exists()) return;
+
+    const existingItems = normalizeCatalogItems((snap.data() as CatalogDocShape)?.items);
+    const nowIso = new Date().toISOString();
+    const nextItems = existingItems.map((item) =>
+      item.id === videoId
+        ? {
+            ...item,
+            ...patch,
+            updatedAt: nowIso,
+          }
+        : item
+    );
+
+    await setDoc(
+      catalogRef,
+      {
+        serviceId: FINAL_REVIEW_SERVICE_ID,
+        serviceKey: FINAL_REVIEW_SERVICE_KEY,
+        items: nextItems,
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
+  }
+
+  public async deleteVideoRecord(videoId: string): Promise<string | null> {
+    let driveFileId: string | null = null;
+    try {
+      const sourceSnap = await getDoc(this.getSourceDocRef(videoId));
+      if (sourceSnap.exists()) {
+        const data = sourceSnap.data() as FinalReviewVideoSourceRecord;
+        driveFileId = data?.driveFileId || null;
+      }
+    } catch {
+      // ignore read failure and proceed with cleanup
+    }
+
+    const catalogRef = this.getCatalogDocRef();
+    const snap = await getDoc(catalogRef);
+    if (snap.exists()) {
+      const existingItems = normalizeCatalogItems((snap.data() as CatalogDocShape)?.items);
+      const nextItems = existingItems.filter((item) => item.id !== videoId);
+      await setDoc(
+        catalogRef,
+        {
+          serviceId: FINAL_REVIEW_SERVICE_ID,
+          serviceKey: FINAL_REVIEW_SERVICE_KEY,
+          items: nextItems,
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true }
+      );
+    }
+
+    await deleteDoc(this.getSourceDocRef(videoId)).catch(() => {});
+    return driveFileId;
+  }
+
+  public async getVideoSourceForAdmin(
+    videoId: string
+  ): Promise<FinalReviewVideoSourceRecord | null> {
+    const snap = await getDoc(this.getSourceDocRef(videoId));
+    if (!snap.exists()) return null;
+    return snap.data() as FinalReviewVideoSourceRecord;
+  }
+}
+
+export const defaultFinalReviewVideosRepository = new FirestoreFinalReviewVideosRepository();
