@@ -1,4 +1,5 @@
 import { auth } from '../../../config/firebase.ts';
+import { toErrorMessage } from '../../../utils/errorMessage.ts';
 import { FINAL_REVIEW_SERVICE_ID } from '../domain/constants.ts';
 import type { VideoPlaybackAuthorization } from '../domain/types.ts';
 
@@ -38,16 +39,20 @@ export async function requestFinalReviewVideoPlayback(
   });
 
   const data = (await response.json().catch(() => ({}))) as VideoPlaybackAuthorization & {
-    error?: string;
+    error?: unknown;
+    detail?: unknown;
   };
 
   if (!response.ok || !data?.authorized || !data?.streamUrl) {
+    if (data?.detail) {
+      console.warn('[finalReviewVideoAccess] Server diagnostic:', data.detail);
+    }
     return {
       authorized: false,
-      reason:
-        data?.reason ||
-        data?.error ||
-        'غير مصرح لك بمشاهدة هذا الفيديو. تأكد من الاشتراك والموافقة على خدمة المراجعة النهائية.',
+      reason: toErrorMessage(
+        data?.reason ?? data?.error,
+        'غير مصرح لك بمشاهدة هذا الفيديو. تأكد من الاشتراك والموافقة على خدمة المراجعة النهائية.'
+      ),
     };
   }
 

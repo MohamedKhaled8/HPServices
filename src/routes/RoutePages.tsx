@@ -34,6 +34,7 @@ export const AllUsersPage = lazyWithRetry(() => import('../page/AllUsersPage'));
 export const TelemetryDashboardPage = lazyWithRetry(
   () => import('../modules/telemetry/presentation/pages/TelemetryDashboardPage')
 );
+export const StudentVideosPage = lazyWithRetry(() => import('../page/StudentVideosPage'));
 
 export const LoginWrapper: React.FC = () => {
   const navigate = useNavigate();
@@ -82,6 +83,7 @@ export const DashboardWrapper: React.FC = () => {
       onServiceClick={(id) => navigate(`/service/${id}`)}
       onProfileClick={() => navigate('/profile')}
       onAssignmentsClick={() => navigate('/my-assignments')}
+      onVideosClick={() => navigate('/my-videos')}
       onRequestsClick={() => navigate('/my-requests')}
       onNewsClick={() => navigate('/news')}
       onLogout={async () => {
@@ -109,6 +111,15 @@ export const ServiceDetailsWrapper: React.FC = () => {
 export const StudentAssignmentsWrapper: React.FC = () => {
   const navigate = useNavigate();
   return <StudentAssignmentsPage onBack={() => navigate('/dashboard')} />;
+};
+
+export const StudentVideosWrapper: React.FC = () => {
+  const navigate = useNavigate();
+  return (
+    <React.Suspense fallback={<LoadingDots fullScreen text="جارٍ التحميل..." />}>
+      <StudentVideosPage onBack={() => navigate('/dashboard')} />
+    </React.Suspense>
+  );
 };
 
 export const ApprovedRequestsWrapper: React.FC = () => {

@@ -1,12 +1,20 @@
-import 'dotenv/config';
+import dotenv from 'dotenv';
 import express, { type Request, type Response, type NextFunction } from 'express';
+import { existsSync } from 'fs';
 import { fileURLToPath } from 'url';
-import { dirname, join, resolve } from 'path';
+import { dirname, resolve } from 'path';
 import { createRequire } from 'module';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 const require = createRequire(import.meta.url);
+
+// Load .env first, then .env.local (with override) to match Vite/Vercel local env precedence
+dotenv.config({ path: resolve(__dirname, '.env') });
+const envLocalPath = resolve(__dirname, '.env.local');
+if (existsSync(envLocalPath)) {
+  dotenv.config({ path: envLocalPath, override: true });
+}
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
@@ -39,6 +47,7 @@ function createVercelResponse(res: Response): any {
   return {
     ...res,
     json: (data: any) => res.json(data),
+    send: (data?: any) => res.send(data),
     status: (code: number) => {
       res.status(code);
       return createVercelResponse(res);
@@ -71,10 +80,13 @@ async function setupRoutes() {
         const vercelReq = createVercelRequest(req);
         const vercelRes = createVercelResponse(res);
         await handler(vercelReq, vercelRes);
-      } catch (err) {
-        console.error(`Error in ${path}:`, err);
+      } catch (err: any) {
+        console.error(`Error in ${path}:`, err?.message || err, '\n', err?.stack || '');
         if (!res.headersSent) {
-          res.status(500).json({ error: 'Internal server error' });
+          res.status(500).json({
+            error: 'Internal server error',
+            detail: err?.message || String(err),
+          });
         }
       }
     });
@@ -86,10 +98,13 @@ async function setupRoutes() {
         const vercelReq = createVercelRequest(req);
         const vercelRes = createVercelResponse(res);
         await handler(vercelReq, vercelRes);
-      } catch (err) {
-        console.error(`Error in ${path}:`, err);
+      } catch (err: any) {
+        console.error(`Error in ${path}:`, err?.message || err, '\n', err?.stack || '');
         if (!res.headersSent) {
-          res.status(500).json({ error: 'Internal server error' });
+          res.status(500).json({
+            error: 'Internal server error',
+            detail: err?.message || String(err),
+          });
         }
       }
     });
@@ -100,9 +115,12 @@ async function setupRoutes() {
   });
 
   app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
-    console.error('Unhandled error:', err);
+    console.error('Unhandled error:', err?.message || err, '\n', err?.stack || '');
     if (!res.headersSent) {
-      res.status(500).json({ error: 'Internal server error' });
+      res.status(500).json({
+        error: 'Internal server error',
+        detail: err?.message || String(err),
+      });
     }
   });
 }

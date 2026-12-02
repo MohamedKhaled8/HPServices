@@ -187,8 +187,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     return res.status(206).send(buffer);
-  } catch (error) {
-    console.error('finalReviewVideoStream error:', error);
-    return res.status(500).json({ error: 'Stream error' });
+  } catch (error: unknown) {
+    const errObj = error instanceof Error ? error : null;
+    const errMsg = errObj?.message || String(error);
+    console.error('[finalReviewVideoStream] Error:', errMsg, '\n', errObj?.stack || '');
+    const isLocalOrDev = !process.env.VERCEL || process.env.NODE_ENV !== 'production';
+    return res.status(500).json({
+      error: 'Stream error',
+      ...(isLocalOrDev ? { detail: errMsg } : {}),
+    });
   }
 }

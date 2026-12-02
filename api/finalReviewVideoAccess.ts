@@ -14,6 +14,20 @@ const FINAL_REVIEW_SOURCES_COLLECTION = 'finalReviewVideoSources';
 const FINAL_REVIEW_VIDEOS_FOLDER_NAME = 'فيديوز';
 const STREAM_TOKEN_TTL_MS = 15 * 60 * 1000; // 15 minutes
 const DEFAULT_FIREBASE_PROJECT_ID = 'hpservices-29a44';
+const VIDEO_SOURCE_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
+const ENTITLEMENT_CACHE_TTL_MS = 60 * 1000; // 60 seconds
+
+const videoSourceCache = new Map<string, { driveFileId: string; expiresAt: number }>();
+const entitlementCache = new Map<
+  string,
+  { isAdmin: boolean; isApprovedSubscriber: boolean; expiresAt: number }
+>();
+
+function isFirestoreQuotaError(err: unknown): boolean {
+  const code = (err as { code?: unknown })?.code;
+  const msg = err instanceof Error ? err.message : String(err || '');
+  return code === 8 || /RESOURCE_EXHAUSTED|Quota exceeded/i.test(msg);
+}
 
 export interface FinalReviewStreamTokenPayload {
   uid: string;
@@ -96,7 +110,24 @@ async function checkEntitlementViaFirestoreRest(
     return { isAdmin: true, isApprovedSubscriber: true };
   }
 
-  // 2. Query serviceRequests_8 where studentId == uid
+  // 2. Gather candidate studentIds (uid + optional legacyId from students/{uid})
+  const candidateStudentIds = [uid];
+  try {
+    const studentRes = await fetch(`${baseUrl}/students/${encodeURIComponent(uid)}`, { headers });
+    if (studentRes.ok) {
+      const studentDoc = (await studentRes.json()) as {
+        fields?: { legacyId?: { stringValue?: string } };
+      };
+      const legacyId = studentDoc?.fields?.legacyId?.stringValue;
+      if (legacyId && legacyId !== uid) {
+        candidateStudentIds.push(legacyId);
+      }
+    }
+  } catch {
+    // ignore legacyId lookup failure
+  }
+
+  // 3. Query serviceRequests_8 where studentId in candidateStudentIds
   const queryRes = await fetch(`${baseUrl}:runQuery`, {
     method: 'POST',
     headers,
@@ -106,8 +137,12 @@ async function checkEntitlementViaFirestoreRest(
         where: {
           fieldFilter: {
             field: { fieldPath: 'studentId' },
-            op: 'EQUAL',
-            value: { stringValue: uid },
+            op: 'IN',
+            value: {
+              arrayValue: {
+                values: candidateStudentIds.map((id) => ({ stringValue: id })),
+              },
+            },
           },
         },
       },
@@ -259,36 +294,87 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     try {
       initTelemetryFirebaseAdmin();
       adminSdkAvailable = true;
-    } catch {
+    } catch (adminErr: unknown) {
       adminSdkAvailable = false;
+      console.warn(
+        '[finalReviewVideoAccess] Admin SDK unavailable, using REST fallback:',
+        adminErr instanceof Error ? adminErr.message : String(adminErr)
+      );
     }
 
+    const isLocalOrDev = !process.env.VERCEL || process.env.NODE_ENV !== 'production';
+
     if (adminSdkAvailable) {
-      const decoded = await getAuth().verifyIdToken(idToken);
+      let decoded: { uid: string; email?: string };
+      try {
+        decoded = await getAuth().verifyIdToken(idToken);
+      } catch (authErr: unknown) {
+        const authMsg = authErr instanceof Error ? authErr.message : String(authErr);
+        console.error('[finalReviewVideoAccess] verifyIdToken failed:', authMsg);
+        return res.status(401).json({
+          authorized: false,
+          reason: 'انتهت جلسة تسجيل الدخول. يرجى إعادة تسجيل الدخول.',
+          ...(isLocalOrDev ? { detail: authMsg } : {}),
+        });
+      }
+
       uid = decoded.uid;
       userEmail = decoded.email || '';
 
       const db = getFirestore();
-      const adminSnap = await db.collection('admins').doc(uid).get();
-      isAdmin = adminSnap.exists;
+      const now = Date.now();
+      const cachedEnt = entitlementCache.get(uid);
+      if (cachedEnt && cachedEnt.expiresAt > now) {
+        isAdmin = cachedEnt.isAdmin;
+        isApprovedSubscriber = cachedEnt.isApprovedSubscriber;
+      } else {
+        const adminSnap = await db.collection('admins').doc(uid).get();
+        isAdmin = adminSnap.exists;
 
-      if (!isAdmin) {
-        const reqSnap = await db
-          .collection(`serviceRequests_${FINAL_REVIEW_SERVICE_ID}`)
-          .where('studentId', '==', uid)
-          .get();
+        if (!isAdmin) {
+          const candidateStudentIds = [uid];
+          try {
+            const studentSnap = await db.collection('students').doc(uid).get();
+            const legacyId = studentSnap.data()?.legacyId;
+            if (typeof legacyId === 'string' && legacyId && legacyId !== uid) {
+              candidateStudentIds.push(legacyId);
+            }
+          } catch {
+            // ignore legacyId lookup failure
+          }
 
-        isApprovedSubscriber = reqSnap.docs.some((docSnap) =>
-          isApprovedStatusValue(docSnap.data()?.status)
-        );
+          const reqSnap = await db
+            .collection(`serviceRequests_${FINAL_REVIEW_SERVICE_ID}`)
+            .where('studentId', 'in', candidateStudentIds)
+            .get();
+
+          isApprovedSubscriber = reqSnap.docs.some((docSnap) =>
+            isApprovedStatusValue(docSnap.data()?.status)
+          );
+        }
+
+        entitlementCache.set(uid, {
+          isAdmin,
+          isApprovedSubscriber,
+          expiresAt: now + ENTITLEMENT_CACHE_TTL_MS,
+        });
       }
 
       if (isAdmin || isApprovedSubscriber) {
-        const sourceSnap = await db.collection(FINAL_REVIEW_SOURCES_COLLECTION).doc(videoId).get();
-        if (sourceSnap.exists) {
-          const sourceData = sourceSnap.data() as { serviceId?: string; driveFileId?: string };
-          if (String(sourceData?.serviceId || '') === FINAL_REVIEW_SERVICE_ID && sourceData?.driveFileId) {
-            driveFileId = sourceData.driveFileId;
+        const cachedSource = videoSourceCache.get(videoId);
+        if (cachedSource && cachedSource.expiresAt > now) {
+          driveFileId = cachedSource.driveFileId;
+        } else {
+          const sourceSnap = await db.collection(FINAL_REVIEW_SOURCES_COLLECTION).doc(videoId).get();
+          if (sourceSnap.exists) {
+            const sourceData = sourceSnap.data() as { serviceId?: string; driveFileId?: string };
+            if (String(sourceData?.serviceId || '') === FINAL_REVIEW_SERVICE_ID && sourceData?.driveFileId) {
+              driveFileId = sourceData.driveFileId;
+              videoSourceCache.set(videoId, {
+                driveFileId,
+                expiresAt: now + VIDEO_SOURCE_CACHE_TTL_MS,
+              });
+            }
           }
         }
       }
@@ -345,10 +431,21 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       watermarkText: watermarkLabel,
     });
   } catch (error: unknown) {
-    console.error('finalReviewVideoAccess error:', error);
+    const errObj = error instanceof Error ? error : null;
+    const errMsg = errObj?.message || String(error);
+    console.error('[finalReviewVideoAccess] Unhandled error:', errMsg, '\n', errObj?.stack || '');
+    const isLocalOrDev = !process.env.VERCEL || process.env.NODE_ENV !== 'production';
+    if (isFirestoreQuotaError(error)) {
+      return res.status(503).json({
+        authorized: false,
+        reason: 'تم تجاوز الحد اليومي لقاعدة البيانات مؤقتاً. يرجى المحاولة بعد قليل.',
+        ...(isLocalOrDev ? { detail: errMsg } : {}),
+      });
+    }
     return res.status(500).json({
       authorized: false,
       reason: 'تعذر التحقق من صلاحية تشغيل الفيديو.',
+      ...(isLocalOrDev ? { detail: errMsg } : {}),
     });
   }
 }

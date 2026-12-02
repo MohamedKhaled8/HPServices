@@ -1,4 +1,5 @@
 import React, { Component, ErrorInfo, ReactNode } from 'react';
+import { toErrorMessage } from '../../utils/errorMessage';
 
 export interface AppErrorBoundaryProps {
   children: ReactNode;
@@ -58,23 +59,25 @@ export class AppErrorBoundary extends Component<AppErrorBoundaryProps, AppErrorB
           <p style={{ color: '#64748b', marginBottom: '16px', fontSize: '14px' }}>
             يرجى محاولة تحديث الصفحة أو العودة لاحقاً.
           </p>
-          <pre
-            style={{
-              background: '#ffffff',
-              padding: '16px',
-              borderRadius: '8px',
-              overflow: 'auto',
-              textAlign: 'left',
-              direction: 'ltr',
-              fontSize: '12px',
-              maxWidth: '600px',
-              width: '100%',
-              border: '1px solid #e2e8f0',
-              marginBottom: '20px',
-            }}
-          >
-            {this.state.error?.message || String(this.state.error || 'حدث خطأ غير متوقع')}
-          </pre>
+          {!import.meta.env.PROD && (
+            <pre
+              style={{
+                background: '#ffffff',
+                padding: '16px',
+                borderRadius: '8px',
+                overflow: 'auto',
+                textAlign: 'left',
+                direction: 'ltr',
+                fontSize: '12px',
+                maxWidth: '600px',
+                width: '100%',
+                border: '1px solid #e2e8f0',
+                marginBottom: '20px',
+              }}
+            >
+              {toErrorMessage(this.state.error)}
+            </pre>
+          )}
           <button
             onClick={() => window.location.reload()}
             style={{

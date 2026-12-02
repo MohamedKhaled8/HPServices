@@ -2,6 +2,7 @@ import React, { Suspense, useState } from 'react';
 import { Lock, Play, Video, Loader2, CheckCircle2 } from 'lucide-react';
 import { useFinalReviewVideos } from '../../modules/finalReviewVideos/application/useFinalReviewVideos';
 import { FINAL_REVIEW_SERVICE_ID } from '../../modules/finalReviewVideos/domain/constants';
+import { toErrorMessage } from '../../utils/errorMessage';
 import '../../styles/FinalReviewVideos.css';
 
 // Lazy-load heavy player ONLY when access is verified and user clicks Play
@@ -43,13 +44,36 @@ const FinalReviewVideosSection: React.FC<FinalReviewVideosSectionProps> = ({ ser
   if (loadError) {
     return (
       <section className="form-section frv-container">
-        <div style={{ color: '#b91c1c', fontSize: '0.9rem' }}>{loadError}</div>
+        <div style={{ color: '#b91c1c', fontSize: '0.9rem' }}>
+          {toErrorMessage(loadError, 'تعذر تحميل قائمة فيديوهات المراجعة النهائية.')}
+        </div>
       </section>
     );
   }
 
   if (videos.length === 0) {
-    return null;
+    return (
+      <section className="form-section frv-container" aria-label="فيديوهات المراجعة النهائية">
+        <div
+          style={{
+            textAlign: 'center',
+            padding: '48px 20px',
+            background: '#ffffff',
+            borderRadius: '16px',
+            border: '1px solid #e2e8f0',
+            color: '#64748b',
+          }}
+        >
+          <Video size={36} color="#94a3b8" style={{ margin: '0 auto 12px' }} />
+          <h3 style={{ margin: '0 0 6px', fontSize: '1.05rem', color: '#1e293b' }}>
+            لا توجد فيديوهات متاحة حالياً
+          </h3>
+          <p style={{ margin: 0, fontSize: '0.9rem' }}>
+            ستظهر فيديوهات المراجعة النهائية هنا فور إضافتها من الإدارة.
+          </p>
+        </div>
+      </section>
+    );
   }
 
   return (

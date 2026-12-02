@@ -1,6 +1,7 @@
 import { VercelRequest, VercelResponse } from '@vercel/node';
 import { initializeApp, getApps, cert, App } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
+import { parseServiceAccountJson } from './telemetry/_shared.js';
 
 let app: App;
 
@@ -11,13 +12,14 @@ function initAdmin() {
     const serviceAccountJson = process.env.FIREBASE_SERVICE_ACCOUNT;
     if (serviceAccountJson) {
         try {
-            const serviceAccount = JSON.parse(serviceAccountJson);
+            const serviceAccount = parseServiceAccountJson(serviceAccountJson);
             app = initializeApp({
                 credential: cert(serviceAccount),
             });
             return;
-        } catch (e: any) {
-            throw new Error('Failed to parse FIREBASE_SERVICE_ACCOUNT: ' + e.message);
+        } catch (e: unknown) {
+            const msg = e instanceof Error ? e.message : 'Invalid JSON';
+            console.warn('[updateUserPassword] Falling back to individual env vars:', msg);
         }
     }
 

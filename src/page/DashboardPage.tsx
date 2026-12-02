@@ -14,7 +14,7 @@ import {
   GraduationCap, ClipboardList, Package, CreditCard, CheckSquare, Award, FileCheck, Phone, Mail, MapPin, ChevronRight,
   Facebook, Linkedin, Github, MessageCircle,
   FacebookIcon, LinkedinIcon, GithubIcon, /* Try alternatives */
-  Truck, ScrollText, PenTool, MonitorSmartphone, Library, BookOpen, Crown, Wallet, ClipboardEdit, Bell, Sparkles, Scan
+  Truck, ScrollText, PenTool, MonitorSmartphone, Library, BookOpen, Crown, Wallet, ClipboardEdit, Bell, Sparkles, Scan, Video
 } from 'lucide-react';
 
 interface DashboardPageProps {
@@ -23,6 +23,7 @@ interface DashboardPageProps {
   onLogout: () => void;
   onAdminClick?: () => void;
   onAssignmentsClick: () => void;
+  onVideosClick?: () => void;
   onRequestsClick: () => void;
   onNewsClick: () => void;
 }
@@ -119,6 +120,7 @@ const DashboardPage: React.FC<DashboardPageProps> = ({
   onLogout,
   onAdminClick,
   onAssignmentsClick,
+  onVideosClick,
   onRequestsClick,
   onNewsClick
 }) => {
@@ -407,6 +409,17 @@ const DashboardPage: React.FC<DashboardPageProps> = ({
                 <Book size={16} className="ml-2" />
                 التكليفات الدراسية
               </button>
+              <button
+                type="button"
+                className="profile-dropdown-item"
+                onClick={() => {
+                  setShowProfileMenu(false);
+                  onVideosClick?.();
+                }}
+              >
+                <Video size={16} className="ml-2" />
+                الفيديوهات الخاصة بك
+              </button>
               <div style={{ height: '1px', background: '#f1f5f9', margin: '4px 0' }}></div>
               <button
                 type="button"
@@ -456,6 +469,9 @@ const DashboardPage: React.FC<DashboardPageProps> = ({
               </span>
               <span className="mobile-nav-link" onClick={() => { onAssignmentsClick(); setIsMobileMenuOpen(false); }}>
                 <Book size={20} className="ml-2" /> التكليفات الدراسية
+              </span>
+              <span className="mobile-nav-link" onClick={() => { onVideosClick?.(); setIsMobileMenuOpen(false); }}>
+                <Video size={20} className="ml-2" /> الفيديوهات الخاصة بك
               </span>
 
               {isAdmin && onAdminClick && (

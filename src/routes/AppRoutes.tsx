@@ -10,6 +10,7 @@ import {
   DashboardWrapper,
   ServiceDetailsWrapper,
   StudentAssignmentsWrapper,
+  StudentVideosWrapper,
   ApprovedRequestsWrapper,
   ProfileWrapper,
   AllUsersWrapper,
@@ -52,6 +53,14 @@ export const AppRoutes: React.FC = () => {
         element={
           <ProtectedRoute>
             <StudentAssignmentsWrapper />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/my-videos"
+        element={
+          <ProtectedRoute>
+            <StudentVideosWrapper />
           </ProtectedRoute>
         }
       />

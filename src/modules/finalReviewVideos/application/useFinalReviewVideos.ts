@@ -8,6 +8,7 @@ import {
 import { FINAL_REVIEW_SERVICE_ID } from '../domain/constants.ts';
 import type { FinalReviewVideoCatalogItem } from '../domain/types.ts';
 import { defaultFinalReviewVideosRepository } from '../infrastructure/finalReviewVideosRepository.ts';
+import { toErrorMessage } from '../../../utils/errorMessage.ts';
 
 export function useFinalReviewVideos(options?: {
   serviceId?: string;
@@ -30,7 +31,7 @@ export function useFinalReviewVideos(options?: {
         setLoadError(null);
       },
       (err) => {
-        setLoadError(err.message || 'تعذر تحميل قائمة فيديوهات المراجعة النهائية.');
+        setLoadError(toErrorMessage(err, 'تعذر تحميل قائمة فيديوهات المراجعة النهائية.'));
         setIsLoading(false);
       }
     );

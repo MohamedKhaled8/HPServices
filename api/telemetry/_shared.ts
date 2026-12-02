@@ -125,6 +125,48 @@ class InMemoryTtlCache {
 
 export const telemetryCache = new InMemoryTtlCache();
 
+export function parseServiceAccountJson(raw: string): Record<string, string> {
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith('{')) {
+    throw new Error('FIREBASE_SERVICE_ACCOUNT must be a JSON object string');
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    // dotenv expands \n inside double-quoted values into literal newlines, breaking JSON.parse
+    const normalized = trimmed.replace(/\r\n/g, '\\n').replace(/\n/g, '\\n').replace(/\r/g, '\\r');
+    try {
+      parsed = JSON.parse(normalized);
+    } catch {
+      throw new Error('FIREBASE_SERVICE_ACCOUNT is not valid JSON');
+    }
+  }
+
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('FIREBASE_SERVICE_ACCOUNT must parse to a JSON object');
+  }
+
+  const record = parsed as Record<string, unknown>;
+  const projectId = record.project_id ?? record.projectId;
+  const clientEmail = record.client_email ?? record.clientEmail;
+  const privateKey = record.private_key ?? record.privateKey;
+
+  if (
+    typeof projectId !== 'string' ||
+    !projectId.trim() ||
+    typeof clientEmail !== 'string' ||
+    !clientEmail.trim() ||
+    typeof privateKey !== 'string' ||
+    !privateKey.trim()
+  ) {
+    throw new Error('FIREBASE_SERVICE_ACCOUNT is missing required credential fields');
+  }
+
+  return record as Record<string, string>;
+}
+
 export function initTelemetryFirebaseAdmin(): void {
   if (getApps().length > 0) return;
 
@@ -137,12 +179,13 @@ export function initTelemetryFirebaseAdmin(): void {
   if (serviceAccountJson && serviceAccountJson.trim().startsWith('{')) {
     try {
       initializeApp({
-        credential: cert(JSON.parse(serviceAccountJson)),
+        credential: cert(parseServiceAccountJson(serviceAccountJson)),
         databaseURL
       });
       return;
-    } catch {
-      // Fall through to individual env vars
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Invalid FIREBASE_SERVICE_ACCOUNT';
+      console.warn('[FirebaseAdmin] Falling back to individual env vars:', msg);
     }
   }
 

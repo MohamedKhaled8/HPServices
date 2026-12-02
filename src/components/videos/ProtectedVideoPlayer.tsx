@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { AlertCircle, Loader2, ShieldAlert } from 'lucide-react';
 import { requestFinalReviewVideoPlayback } from '../../modules/finalReviewVideos/infrastructure/videoAccessClient';
+import { toErrorMessage } from '../../utils/errorMessage';
 import '../../styles/FinalReviewVideos.css';
 
 interface ProtectedVideoPlayerProps {
@@ -44,7 +45,7 @@ const ProtectedVideoPlayer: React.FC<ProtectedVideoPlayerProps> = ({
     requestFinalReviewVideoPlayback(videoId, controller.signal)
       .then((res) => {
         if (!res.authorized || !res.streamUrl) {
-          setError(res.reason || 'غير مصرح لك بتشغيل هذا الفيديو.');
+          setError(toErrorMessage(res.reason, 'غير مصرح لك بتشغيل هذا الفيديو.'));
           return;
         }
         setStreamUrl(res.streamUrl);
@@ -115,7 +116,7 @@ const ProtectedVideoPlayer: React.FC<ProtectedVideoPlayerProps> = ({
     return (
       <div className="frv-player-shell" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: '#fca5a5', padding: '1rem', textAlign: 'center', gap: '8px' }}>
         <AlertCircle size={24} />
-        <span style={{ fontSize: '0.85rem' }}>{error || 'تعذر تشغيل الفيديو.'}</span>
+        <span style={{ fontSize: '0.85rem' }}>{toErrorMessage(error, 'تعذر تشغيل الفيديو.')}</span>
       </div>
     );
   }
