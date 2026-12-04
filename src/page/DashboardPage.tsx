@@ -418,7 +418,7 @@ const DashboardPage: React.FC<DashboardPageProps> = ({
                 }}
               >
                 <Video size={16} className="ml-2" />
-                الفيديوهات الخاصة بك
+                برنامج المراجعة النهائية
               </button>
               <div style={{ height: '1px', background: '#f1f5f9', margin: '4px 0' }}></div>
               <button
@@ -471,7 +471,7 @@ const DashboardPage: React.FC<DashboardPageProps> = ({
                 <Book size={20} className="ml-2" /> التكليفات الدراسية
               </span>
               <span className="mobile-nav-link" onClick={() => { onVideosClick?.(); setIsMobileMenuOpen(false); }}>
-                <Video size={20} className="ml-2" /> الفيديوهات الخاصة بك
+                <Video size={20} className="ml-2" /> برنامج المراجعة النهائية
               </span>
 
               {isAdmin && onAdminClick && (
