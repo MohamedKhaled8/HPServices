@@ -159,7 +159,7 @@ export const AdminDashboardContent: React.FC<AdminDashboardContentProps> = ({
       {activeTab === 'finalReview' && <FinalReviewConfigTab showAlert={showAlert} />}
 
       {activeTab === 'finalReviewVideos' && (
-        <Suspense fallback={<div className="admin-content">جاري تحميل قسم رفع الفيديوهات...</div>}>
+        <Suspense fallback={<div className="admin-content">جاري تحميل ملفات المراجعة النهائية...</div>}>
           <FinalReviewVideosTab showAlert={showAlert} />
         </Suspense>
       )}

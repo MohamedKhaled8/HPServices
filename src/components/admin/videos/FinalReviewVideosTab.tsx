@@ -19,6 +19,7 @@ import {
   FolderPlus,
   FolderOpen,
   ArrowRight,
+  Pencil,
 } from 'lucide-react';
 import { FrostedFolderCard } from '../../../page/assignments/components/common/FrostedFolderCard';
 import '../../../styles/AssignmentsManagementPage.css';
@@ -203,6 +204,7 @@ const FinalReviewVideosTab: React.FC<FinalReviewVideosTabProps> = ({ showAlert }
   };
 
   const handleDeleteFolder = async (folderName: string) => {
+    if (!window.confirm(`هل أنت متأكد من حذف مجلد «${folderName}»؟ (سيتم نقل فيديوهاته للعام بدون حذفها)`)) return;
     setBusyVideoId(`folder:${folderName}`);
     try {
       await defaultFinalReviewVideosRepository.deleteFolder(folderName);
@@ -211,6 +213,36 @@ const FinalReviewVideosTab: React.FC<FinalReviewVideosTabProps> = ({ showAlert }
       showAlert('تم الحذف', `تم حذف المجلد «${folderName}» ونقل فيديوهاته للعام.`, 'success');
     } catch (err: any) {
       showAlert('خطأ', err?.message || 'تعذر حذف المجلد.', 'error');
+    } finally {
+      setBusyVideoId(null);
+    }
+  };
+
+  const handleRenameFolder = async (oldName: string) => {
+    const nextName = window.prompt('أدخل الاسم الجديد للمجلد:', oldName)?.trim();
+    if (!nextName || nextName === oldName) return;
+    setBusyVideoId(`folder:${oldName}`);
+    try {
+      await defaultFinalReviewVideosRepository.renameFolder(oldName, nextName);
+      if (selectedFolder === oldName) setSelectedFolder(nextName);
+      if (state.draft.groupFolder === oldName) updateDraft({ groupFolder: nextName });
+      showAlert('تمت التسمية', `تم تغيير اسم المجلد إلى «${nextName}».`, 'success');
+    } catch (err: any) {
+      showAlert('خطأ', err?.message || 'تعذر إعادة تسمية المجلد.', 'error');
+    } finally {
+      setBusyVideoId(null);
+    }
+  };
+
+  const handleRenameVideo = async (videoId: string, currentTitle: string) => {
+    const nextTitle = window.prompt('أدخل الاسم الجديد للفيديو:', currentTitle)?.trim();
+    if (!nextTitle || nextTitle === currentTitle) return;
+    setBusyVideoId(videoId);
+    try {
+      await defaultFinalReviewVideosRepository.updateVideoCatalogItem(videoId, { title: nextTitle });
+      showAlert('تمت التسمية', `تم تغيير اسم الفيديو إلى «${nextTitle}».`, 'success');
+    } catch (err: any) {
+      showAlert('خطأ', err?.message || 'تعذر إعادة تسمية الفيديو.', 'error');
     } finally {
       setBusyVideoId(null);
     }
@@ -478,15 +510,26 @@ const FinalReviewVideosTab: React.FC<FinalReviewVideosTabProps> = ({ showAlert }
               {selectedFolder ? `مجلد: ${selectedFolder} (${visibleVideos.length})` : `الفيديوهات المرفوعة للمراجعة النهائية (${videos.length})`}
             </h3>
             {selectedFolder && (
-              <button
-                type="button"
-                className="frv-btn frv-btn--danger"
-                disabled={busyVideoId === `folder:${selectedFolder}`}
-                onClick={() => handleDeleteFolder(selectedFolder)}
-              >
-                <Trash2 size={14} />
-                حذف المجلد
-              </button>
+              <>
+                <button
+                  type="button"
+                  className="frv-btn frv-btn--secondary"
+                  disabled={busyVideoId === `folder:${selectedFolder}`}
+                  onClick={() => handleRenameFolder(selectedFolder)}
+                >
+                  <Pencil size={14} />
+                  إعادة تسمية المجلد
+                </button>
+                <button
+                  type="button"
+                  className="frv-btn frv-btn--danger"
+                  disabled={busyVideoId === `folder:${selectedFolder}`}
+                  onClick={() => handleDeleteFolder(selectedFolder)}
+                >
+                  <Trash2 size={14} />
+                  حذف المجلد
+                </button>
+              </>
             )}
           </div>
           <div className="frv-multiview-toggle" role="group" aria-label="وضع العرض">
@@ -588,6 +631,26 @@ const FinalReviewVideosTab: React.FC<FinalReviewVideosTabProps> = ({ showAlert }
                       setSelectedFolder(folderName);
                     }}
                   />
+                  <div className="frv-folder-actions">
+                    <button
+                      type="button"
+                      className="frv-btn frv-btn--secondary"
+                      disabled={busyVideoId === `folder:${folderName}`}
+                      onClick={() => handleRenameFolder(folderName)}
+                    >
+                      <Pencil size={13} />
+                      إعادة تسمية
+                    </button>
+                    <button
+                      type="button"
+                      className="frv-btn frv-btn--danger"
+                      disabled={busyVideoId === `folder:${folderName}`}
+                      onClick={() => handleDeleteFolder(folderName)}
+                    >
+                      <Trash2 size={13} />
+                      حذف
+                    </button>
+                  </div>
                 </div>
               );
             })}
@@ -809,7 +872,16 @@ const FinalReviewVideosTab: React.FC<FinalReviewVideosTabProps> = ({ showAlert }
                         </button>
                         <button
                           type="button"
-                          className="frv-btn frv-btn--danger frv-card-actions__delete"
+                          className="frv-btn frv-btn--secondary"
+                          disabled={busyVideoId === video.id}
+                          onClick={() => handleRenameVideo(video.id, video.title)}
+                        >
+                          <Pencil size={15} />
+                          إعادة تسمية
+                        </button>
+                        <button
+                          type="button"
+                          className="frv-btn frv-btn--danger"
                           disabled={busyVideoId === video.id}
                           onClick={() => handleDeleteVideo(video.id, video.title)}
                         >

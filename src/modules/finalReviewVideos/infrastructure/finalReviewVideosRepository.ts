@@ -36,6 +36,7 @@ export interface IFinalReviewVideosRepository {
   ): Promise<void>;
   subscribeFolders(onUpdate: (folders: string[]) => void): () => void;
   createFolder(folderName: string): Promise<void>;
+  renameFolder(oldName: string, newName: string): Promise<void>;
   deleteFolder(folderName: string): Promise<void>;
   deleteVideoRecord(videoId: string): Promise<string | null>;
   getVideoSourceForAdmin(videoId: string): Promise<FinalReviewVideoSourceRecord | null>;
@@ -235,6 +236,44 @@ export class FirestoreFinalReviewVideosRepository implements IFinalReviewVideosR
         serviceId: FINAL_REVIEW_SERVICE_ID,
         serviceKey: FINAL_REVIEW_SERVICE_KEY,
         folders: [...existing, clean],
+        updatedAt: serverTimestamp(),
+      }),
+      { merge: true }
+    );
+  }
+
+  public async renameFolder(oldName: string, newName: string): Promise<void> {
+    const from = oldName.trim();
+    const to = newName.trim();
+    if (!from || !to || from === to) return;
+
+    const catalogRef = this.getCatalogDocRef();
+    const snap = await getDoc(catalogRef);
+    const data = snap.exists() ? (snap.data() as CatalogDocShape) : undefined;
+    const existingFolders = Array.isArray(data?.folders)
+      ? data!.folders.map((f) => String(f || '').trim()).filter(Boolean)
+      : [];
+    const nextFolders = Array.from(
+      new Set(existingFolders.map((f) => (f === from ? to : f)).concat(existingFolders.includes(from) ? [] : [to]))
+    );
+    const existingItems = normalizeCatalogItems(data?.items);
+    const nextItems = existingItems.map((item) =>
+      item.groupFolder === from ? { ...item, groupFolder: to, updatedAt: new Date().toISOString() } : item
+    );
+
+    for (const staticItem of STATIC_PUBLIC_FINAL_REVIEW_VIDEOS) {
+      if (staticItem.groupFolder === from && !nextItems.some((item) => item.id === staticItem.id)) {
+        nextItems.unshift({ ...staticItem, groupFolder: to, updatedAt: new Date().toISOString() });
+      }
+    }
+
+    await setDoc(
+      catalogRef,
+      sanitizeForFirestore({
+        serviceId: FINAL_REVIEW_SERVICE_ID,
+        serviceKey: FINAL_REVIEW_SERVICE_KEY,
+        folders: nextFolders,
+        items: nextItems,
         updatedAt: serverTimestamp(),
       }),
       { merge: true }
