@@ -31,8 +31,11 @@ export interface IFinalReviewVideosRepository {
   ): Promise<void>;
   updateVideoCatalogItem(
     videoId: string,
-    patch: Partial<Pick<FinalReviewVideoCatalogItem, 'title' | 'description' | 'isPublished' | 'isPublic' | 'order'>>
+    patch: Partial<Pick<FinalReviewVideoCatalogItem, 'title' | 'description' | 'isPublished' | 'isPublic' | 'order' | 'groupFolder'>>
   ): Promise<void>;
+  subscribeFolders(onUpdate: (folders: string[]) => void): () => void;
+  createFolder(folderName: string): Promise<void>;
+  deleteFolder(folderName: string): Promise<void>;
   deleteVideoRecord(videoId: string): Promise<string | null>;
   getVideoSourceForAdmin(videoId: string): Promise<FinalReviewVideoSourceRecord | null>;
 }
@@ -41,6 +44,7 @@ interface CatalogDocShape {
   serviceId: string;
   serviceKey: string;
   items?: FinalReviewVideoCatalogItem[];
+  folders?: string[];
   updatedAt?: unknown;
 }
 
@@ -195,9 +199,79 @@ export class FirestoreFinalReviewVideosRepository implements IFinalReviewVideosR
     ]);
   }
 
+  public subscribeFolders(onUpdate: (folders: string[]) => void): () => void {
+    return onSnapshot(
+      this.getCatalogDocRef(),
+      (snap) => {
+        if (!snap.exists()) {
+          onUpdate([]);
+          return;
+        }
+        const data = snap.data() as CatalogDocShape;
+        const list = Array.isArray(data?.folders)
+          ? Array.from(new Set(data.folders.map((f) => String(f || '').trim()).filter(Boolean)))
+          : [];
+        onUpdate(list);
+      },
+      () => onUpdate([])
+    );
+  }
+
+  public async createFolder(folderName: string): Promise<void> {
+    const clean = folderName.trim();
+    if (!clean) return;
+    const catalogRef = this.getCatalogDocRef();
+    const snap = await getDoc(catalogRef);
+    const data = snap.exists() ? (snap.data() as CatalogDocShape) : undefined;
+    const existing = Array.isArray(data?.folders)
+      ? data!.folders.map((f) => String(f || '').trim()).filter(Boolean)
+      : [];
+    if (existing.includes(clean)) return;
+
+    await setDoc(
+      catalogRef,
+      sanitizeForFirestore({
+        serviceId: FINAL_REVIEW_SERVICE_ID,
+        serviceKey: FINAL_REVIEW_SERVICE_KEY,
+        folders: [...existing, clean],
+        updatedAt: serverTimestamp(),
+      }),
+      { merge: true }
+    );
+  }
+
+  public async deleteFolder(folderName: string): Promise<void> {
+    const clean = folderName.trim();
+    if (!clean) return;
+    const catalogRef = this.getCatalogDocRef();
+    const snap = await getDoc(catalogRef);
+    if (!snap.exists()) return;
+    const data = snap.data() as CatalogDocShape;
+    const existingFolders = Array.isArray(data?.folders)
+      ? data.folders.map((f) => String(f || '').trim()).filter((f) => f && f !== clean)
+      : [];
+    const existingItems = normalizeCatalogItems(data?.items).map((item) => {
+      if (item.groupFolder !== clean) return item;
+      const { groupFolder: _removed, ...rest } = item;
+      return rest;
+    });
+
+    await setDoc(
+      catalogRef,
+      sanitizeForFirestore({
+        serviceId: FINAL_REVIEW_SERVICE_ID,
+        serviceKey: FINAL_REVIEW_SERVICE_KEY,
+        folders: existingFolders,
+        items: existingItems,
+        updatedAt: serverTimestamp(),
+      }),
+      { merge: true }
+    );
+  }
+
   public async updateVideoCatalogItem(
     videoId: string,
-    patch: Partial<Pick<FinalReviewVideoCatalogItem, 'title' | 'description' | 'isPublished' | 'isPublic' | 'order'>>
+    patch: Partial<Pick<FinalReviewVideoCatalogItem, 'title' | 'description' | 'isPublished' | 'isPublic' | 'order' | 'groupFolder'>>
   ): Promise<void> {
     const catalogRef = this.getCatalogDocRef();
     const snap = await getDoc(catalogRef);

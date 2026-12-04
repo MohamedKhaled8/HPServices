@@ -16,7 +16,12 @@ import {
   ChevronRight,
   Globe,
   Lock,
+  FolderPlus,
+  FolderOpen,
+  ArrowRight,
 } from 'lucide-react';
+import { FrostedFolderCard } from '../../../page/assignments/components/common/FrostedFolderCard';
+import '../../../styles/AssignmentsManagementPage.css';
 import { useStudent } from '../../../context';
 import { useVideoUploadMachine } from '../../../modules/finalReviewVideos/application/useVideoUploadMachine';
 import { useFinalReviewVideos } from '../../../modules/finalReviewVideos/application/useFinalReviewVideos';
@@ -79,6 +84,9 @@ const FinalReviewVideosTab: React.FC<FinalReviewVideosTabProps> = ({ showAlert }
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [previewVideoId, setPreviewVideoId] = useState<string | null>(null);
   const [busyVideoId, setBusyVideoId] = useState<string | null>(null);
+  const [selectedFolder, setSelectedFolder] = useState<string | null>(null);
+  const [newFolderName, setNewFolderName] = useState('');
+  const [isCreatingFolder, setIsCreatingFolder] = useState(false);
   const [multiviewMode, setMultiviewMode] = useState<MultiviewMode>('list');
   const [uploadStartTime, setUploadStartTime] = useState<number | null>(null);
   const [lastProgressTime, setLastProgressTime] = useState<number>(0);
@@ -97,10 +105,17 @@ const FinalReviewVideosTab: React.FC<FinalReviewVideosTabProps> = ({ showAlert }
     adminEmail: student?.email || 'admin',
   });
 
-  const { videos, isLoading } = useFinalReviewVideos({
+  const { videos, folders, isLoading } = useFinalReviewVideos({
     serviceId: FINAL_REVIEW_SERVICE_ID,
     includeUnpublished: true,
   });
+
+  const visibleVideos = useMemo(() => {
+    if (selectedFolder) {
+      return videos.filter((v) => v.groupFolder === selectedFolder);
+    }
+    return folders.length > 0 ? videos.filter((v) => !v.groupFolder) : videos;
+  }, [videos, selectedFolder, folders.length]);
 
   const isBusy =
     state.status === 'checking_folder' ||
@@ -162,6 +177,52 @@ const FinalReviewVideosTab: React.FC<FinalReviewVideosTabProps> = ({ showAlert }
       );
     } catch (err: any) {
       showAlert('خطأ', err?.message || 'تعذر تحديث حالة النشر.', 'error');
+    } finally {
+      setBusyVideoId(null);
+    }
+  };
+
+  const handleCreateFolder = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = newFolderName.trim();
+    if (!clean) return;
+    setIsCreatingFolder(true);
+    try {
+      await defaultFinalReviewVideosRepository.createFolder(clean);
+      setNewFolderName('');
+      setSelectedFolder(clean);
+      updateDraft({ groupFolder: clean });
+      showAlert('تم الإنشاء', `تم إنشاء مجلد «${clean}» بنجاح.`, 'success');
+    } catch (err: any) {
+      showAlert('خطأ', err?.message || 'تعذر إنشاء المجلد.', 'error');
+    } finally {
+      setIsCreatingFolder(false);
+    }
+  };
+
+  const handleDeleteFolder = async (folderName: string) => {
+    setBusyVideoId(`folder:${folderName}`);
+    try {
+      await defaultFinalReviewVideosRepository.deleteFolder(folderName);
+      if (selectedFolder === folderName) setSelectedFolder(null);
+      if (state.draft.groupFolder === folderName) updateDraft({ groupFolder: '' });
+      showAlert('تم الحذف', `تم حذف المجلد «${folderName}» ونقل فيديوهاته للعام.`, 'success');
+    } catch (err: any) {
+      showAlert('خطأ', err?.message || 'تعذر حذف المجلد.', 'error');
+    } finally {
+      setBusyVideoId(null);
+    }
+  };
+
+  const handleMoveVideoToFolder = async (videoId: string, targetFolder: string) => {
+    setBusyVideoId(videoId);
+    try {
+      await defaultFinalReviewVideosRepository.updateVideoCatalogItem(videoId, {
+        groupFolder: targetFolder || undefined,
+      });
+      showAlert('تم النقل', targetFolder ? `تم نقل الفيديو إلى مجلد «${targetFolder}».` : 'تم نقل الفيديو خارج المجلدات.', 'success');
+    } catch (err: any) {
+      showAlert('خطأ', err?.message || 'تعذر نقل الفيديو.', 'error');
     } finally {
       setBusyVideoId(null);
     }
@@ -245,6 +306,36 @@ const FinalReviewVideosTab: React.FC<FinalReviewVideosTabProps> = ({ showAlert }
               disabled={isBusy}
               onChange={(e) => updateDraft({ description: e.target.value })}
             />
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.85rem', alignItems: 'center' }}>
+            <div className="frv-field">
+              <label htmlFor="frv-folder-select">المجلد (اختياري)</label>
+              <select
+                id="frv-folder-select"
+                className="frv-input"
+                value={state.draft.groupFolder || ''}
+                disabled={isBusy}
+                onChange={(e) => updateDraft({ groupFolder: e.target.value })}
+              >
+                <option value="">بدون مجلد (فيديو عام)</option>
+                {folders.map((folder) => (
+                  <option key={folder} value={folder}>
+                    {folder}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <label style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '0.9rem', fontWeight: 600, color: '#0f172a', paddingTop: '1.25rem' }}>
+              <input
+                type="checkbox"
+                checked={Boolean(state.draft.isPublic)}
+                disabled={isBusy}
+                onChange={(e) => updateDraft({ isPublic: e.target.checked })}
+              />
+              فيديو علني للكل (متاح للمشتركين وغير المشتركين)
+            </label>
           </div>
 
           <div className="frv-field">
@@ -366,9 +457,36 @@ const FinalReviewVideosTab: React.FC<FinalReviewVideosTabProps> = ({ showAlert }
 
       <div className="frv-upload-card">
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.75rem' }}>
-          <h3 style={{ margin: 0, fontSize: '1.05rem', color: '#0f172a' }}>
-            الفيديوهات المرفوعة للمراجعة النهائية ({videos.length})
-          </h3>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+            {selectedFolder && (
+              <button
+                type="button"
+                className="frv-btn frv-btn--secondary"
+                onClick={() => {
+                  setSelectedFolder(null);
+                  setPreviewVideoId(null);
+                }}
+              >
+                <ArrowRight size={15} />
+                كل المجلدات
+              </button>
+            )}
+            <h3 style={{ margin: 0, fontSize: '1.05rem', color: '#0f172a', display: 'flex', alignItems: 'center', gap: '6px' }}>
+              {selectedFolder && <FolderOpen size={18} color="#f97316" />}
+              {selectedFolder ? `مجلد: ${selectedFolder} (${visibleVideos.length})` : `الفيديوهات المرفوعة للمراجعة النهائية (${videos.length})`}
+            </h3>
+            {selectedFolder && (
+              <button
+                type="button"
+                className="frv-btn frv-btn--danger"
+                disabled={busyVideoId === `folder:${selectedFolder}`}
+                onClick={() => handleDeleteFolder(selectedFolder)}
+              >
+                <Trash2 size={14} />
+                حذف المجلد
+              </button>
+            )}
+          </div>
           <div className="frv-multiview-toggle" role="group" aria-label="وضع العرض">
             <span style={{ fontSize: '0.8rem', color: '#64748b' }}>عرض:</span>
             <button
@@ -402,14 +520,66 @@ const FinalReviewVideosTab: React.FC<FinalReviewVideosTabProps> = ({ showAlert }
           </div>
         </div>
 
+        <form onSubmit={handleCreateFolder} style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginTop: '0.75rem', marginBottom: '0.75rem' }}>
+          <input
+            type="text"
+            className="frv-input"
+            style={{ flex: '1 1 220px', maxWidth: '340px' }}
+            placeholder="اسم مجلد جديد (مثال: تكنولوجيا التعليم)..."
+            value={newFolderName}
+            disabled={isCreatingFolder}
+            onChange={(e) => setNewFolderName(e.target.value)}
+          />
+          <button
+            type="submit"
+            className="frv-btn frv-btn--secondary"
+            disabled={isCreatingFolder || !newFolderName.trim()}
+          >
+            <FolderPlus size={16} />
+            {isCreatingFolder ? 'جاري الإنشاء...' : 'إنشاء مجلد'}
+          </button>
+        </form>
+
+        {!selectedFolder && folders.length > 0 && (
+          <div className="folders-grid-premium" style={{ marginBottom: visibleVideos.length > 0 ? '1.25rem' : 0 }}>
+            {folders.map((folderName) => {
+              const folderVideos = videos.filter((v) => v.groupFolder === folderName);
+              return (
+                <FrostedFolderCard
+                  key={folderName}
+                  title={folderName}
+                  count={folderVideos.length}
+                  files={folderVideos.map((v) => ({ id: v.id, name: v.title, size: v.fileSizeBytes }))}
+                  onClick={() => {
+                    setSelectedFolder(folderName);
+                    updateDraft({ groupFolder: folderName });
+                    setPreviewVideoId(null);
+                  }}
+                  onFileUpload={(files) => {
+                    const file = files[0];
+                    if (!file) return;
+                    const baseName = file.name.replace(/\.[^/.]+$/, '');
+                    updateDraft({
+                      file,
+                      title: state.draft.title.trim() ? state.draft.title : baseName,
+                      groupFolder: folderName,
+                    });
+                    setSelectedFolder(folderName);
+                  }}
+                />
+              );
+            })}
+          </div>
+        )}
+
         {isLoading ? (
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#64748b' }}>
             <Loader2 className="animate-spin" size={18} />
             <span>جاري تحميل الفيديوهات...</span>
           </div>
-        ) : videos.length === 0 ? (
+        ) : visibleVideos.length === 0 ? (
           <p style={{ margin: 0, color: '#64748b', fontSize: '0.9rem' }}>
-            لا توجد فيديوهات مرفوعة بعد لخدمة المراجعة النهائية.
+            {selectedFolder ? `لا توجد فيديوهات داخل مجلد «${selectedFolder}» بعد.` : folders.length > 0 ? 'لا توجد فيديوهات خارج المجلدات.' : 'لا توجد فيديوهات مرفوعة بعد لخدمة المراجعة النهائية.'}
           </p>
         ) : (
           <>
@@ -450,7 +620,7 @@ const FinalReviewVideosTab: React.FC<FinalReviewVideosTabProps> = ({ showAlert }
                   </div>
                   <div className="frv-multiview-panel__content">
                     <div className="frv-videos-grid">
-                      {videos.map((video) => (
+                      {visibleVideos.map((video) => (
                         <article
                           key={video.id}
                           className={`frv-video-card ${previewVideoId === video.id ? 'frv-video-card--previewing' : ''}`}
@@ -514,6 +684,22 @@ const FinalReviewVideosTab: React.FC<FinalReviewVideosTabProps> = ({ showAlert }
                                 حذف
                               </button>
                             </div>
+                            {folders.length > 0 && (
+                              <div style={{ marginTop: '0.45rem' }}>
+                                <select
+                                  className="frv-input"
+                                  style={{ padding: '0.3rem 0.5rem', fontSize: '0.8rem' }}
+                                  value={video.groupFolder || ''}
+                                  disabled={busyVideoId === video.id}
+                                  onChange={(e) => handleMoveVideoToFolder(video.id, e.target.value)}
+                                >
+                                  <option value="">خارج المجلدات</option>
+                                  {folders.map((f) => (
+                                    <option key={f} value={f}>{f}</option>
+                                  ))}
+                                </select>
+                              </div>
+                            )}
                           </div>
                         </article>
                       ))}
@@ -525,7 +711,7 @@ const FinalReviewVideosTab: React.FC<FinalReviewVideosTabProps> = ({ showAlert }
 
             {(multiviewMode === 'list' || multiviewMode === 'grid') && (
               <div className={`frv-videos-grid ${multiviewMode === 'grid' ? 'frv-videos-grid--compact' : ''}`}>
-                {videos.map((video) => (
+                {visibleVideos.map((video) => (
                   <article
                     key={video.id}
                     className={`frv-video-card ${previewVideoId === video.id ? 'frv-video-card--previewing' : ''}`}
@@ -599,6 +785,22 @@ const FinalReviewVideosTab: React.FC<FinalReviewVideosTabProps> = ({ showAlert }
                           حذف
                         </button>
                       </div>
+                      {folders.length > 0 && (
+                        <div style={{ marginTop: '0.45rem' }}>
+                          <select
+                            className="frv-input"
+                            style={{ padding: '0.3rem 0.5rem', fontSize: '0.8rem' }}
+                            value={video.groupFolder || ''}
+                            disabled={busyVideoId === video.id}
+                            onChange={(e) => handleMoveVideoToFolder(video.id, e.target.value)}
+                          >
+                            <option value="">خارج المجلدات</option>
+                            {folders.map((f) => (
+                              <option key={f} value={f}>{f}</option>
+                            ))}
+                          </select>
+                        </div>
+                      )}
                     </div>
                   </article>
                 ))}

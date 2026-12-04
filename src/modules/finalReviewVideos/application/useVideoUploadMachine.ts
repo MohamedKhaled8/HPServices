@@ -170,8 +170,10 @@ export function useVideoUploadMachine(deps?: UseVideoUploadMachineDeps) {
             ? { durationSeconds: draft.durationSeconds }
             : {}),
           folderName: FINAL_REVIEW_VIDEOS_FOLDER_NAME,
+          ...(draft.groupFolder?.trim() ? { groupFolder: draft.groupFolder.trim() } : {}),
           order: Date.now(),
           isPublished: true,
+          ...(draft.isPublic ? { isPublic: true } : {}),
           createdAt: nowIso,
           updatedAt: nowIso,
           createdBy: adminEmail,

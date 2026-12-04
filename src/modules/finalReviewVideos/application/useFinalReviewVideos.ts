@@ -20,6 +20,7 @@ export function useFinalReviewVideos(options?: {
 
   const { student, isLoggedIn, isAdmin, serviceRequests } = useStudent();
   const [allVideos, setAllVideos] = useState<FinalReviewVideoCatalogItem[]>([]);
+  const [savedFolders, setSavedFolders] = useState<string[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -40,7 +41,13 @@ export function useFinalReviewVideos(options?: {
         setIsLoading(false);
       }
     );
-    return () => unsub();
+    const unsubFolders = defaultFinalReviewVideosRepository.subscribeFolders((list) => {
+      setSavedFolders(list);
+    });
+    return () => {
+      unsub();
+      unsubFolders();
+    };
   }, []);
 
   const access = useMemo(
@@ -70,8 +77,17 @@ export function useFinalReviewVideos(options?: {
 
   const lockedMessage = useMemo(() => getLockedVideoOverlayMessage(access), [access]);
 
+  const folders = useMemo(() => {
+    const set = new Set<string>(savedFolders);
+    for (const v of videos) {
+      if (v.groupFolder?.trim()) set.add(v.groupFolder.trim());
+    }
+    return Array.from(set);
+  }, [savedFolders, videos]);
+
   return {
     videos,
+    folders,
     isLoading,
     loadError,
     access,

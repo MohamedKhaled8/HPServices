@@ -51,6 +51,7 @@ export interface FinalReviewVideoCatalogItem {
   fileSizeBytes: number;
   durationSeconds?: number;
   folderName: typeof FINAL_REVIEW_VIDEOS_FOLDER_NAME;
+  groupFolder?: string;
   order: number;
   isPublished: boolean;
   isPublic?: boolean;
@@ -106,6 +107,8 @@ export interface UploadVideoDraft {
   title: string;
   description: string;
   durationSeconds?: number;
+  groupFolder?: string;
+  isPublic?: boolean;
 }
 
 export interface VideoUploadState {

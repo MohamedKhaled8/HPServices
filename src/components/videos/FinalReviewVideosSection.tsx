@@ -1,9 +1,11 @@
 import React, { Suspense, useState } from 'react';
-import { Lock, Play, Video, Loader2, CheckCircle2, Globe } from 'lucide-react';
+import { Lock, Play, Video, Loader2, CheckCircle2, Globe, ArrowRight } from 'lucide-react';
 import { useFinalReviewVideos } from '../../modules/finalReviewVideos/application/useFinalReviewVideos';
 import { canPlayFinalReviewCatalogVideo } from '../../modules/finalReviewVideos/domain/accessPolicy';
 import { FINAL_REVIEW_SERVICE_ID } from '../../modules/finalReviewVideos/domain/constants';
+import { FrostedFolderCard } from '../../page/assignments/components/common/FrostedFolderCard';
 import { toErrorMessage } from '../../utils/errorMessage';
+import '../../styles/AssignmentsManagementPage.css';
 import '../../styles/FinalReviewVideos.css';
 
 // Lazy-load heavy player ONLY when access is verified and user clicks Play
@@ -26,10 +28,24 @@ const FinalReviewVideosSection: React.FC<FinalReviewVideosSectionProps> = ({ ser
     return null;
   }
 
-  const { videos, isLoading, loadError, access, lockedMessage, studentWatermark } =
+  const { videos, folders, isLoading, loadError, access, lockedMessage, studentWatermark } =
     useFinalReviewVideos({ serviceId: FINAL_REVIEW_SERVICE_ID });
 
   const [activeVideoId, setActiveVideoId] = useState<string | null>(null);
+  const [selectedFolder, setSelectedFolder] = useState<string | null>(null);
+
+  const activeFolders = folders
+    .map((folderName) => ({
+      name: folderName,
+      items: videos.filter((v) => v.groupFolder === folderName),
+    }))
+    .filter((entry) => entry.items.length > 0);
+
+  const visibleVideos = selectedFolder
+    ? videos.filter((v) => v.groupFolder === selectedFolder)
+    : activeFolders.length > 0
+      ? videos.filter((v) => !v.groupFolder)
+      : videos;
 
   if (isLoading) {
     return (
@@ -84,10 +100,25 @@ const FinalReviewVideosSection: React.FC<FinalReviewVideosSectionProps> = ({ ser
       onContextMenu={(e) => e.preventDefault()}
     >
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
-        <h2 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <Video size={20} color="#f97316" />
-          فيديوهات المراجعة النهائية
-        </h2>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+          {selectedFolder && (
+            <button
+              type="button"
+              className="frv-btn frv-btn--secondary"
+              onClick={() => {
+                setSelectedFolder(null);
+                setActiveVideoId(null);
+              }}
+            >
+              <ArrowRight size={15} />
+              كل المجلدات
+            </button>
+          )}
+          <h2 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <Video size={20} color="#f97316" />
+            {selectedFolder ? `مجلد: ${selectedFolder}` : 'فيديوهات المراجعة النهائية'}
+          </h2>
+        </div>
         {access.isUnlocked ? (
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '0.8rem', fontWeight: 600, color: '#047857', background: '#d1fae5', padding: '4px 10px', borderRadius: '999px' }}>
             <CheckCircle2 size={14} />
@@ -101,8 +132,27 @@ const FinalReviewVideosSection: React.FC<FinalReviewVideosSectionProps> = ({ ser
         )}
       </div>
 
-      <div className={`frv-videos-grid ${videos.length === 1 ? 'frv-videos-grid--single' : ''}`}>
-        {videos.map((video) => {
+      {!selectedFolder && activeFolders.length > 0 && (
+        <div className="folders-grid-premium" style={{ marginTop: '0.5rem', marginBottom: visibleVideos.length > 0 ? '1.25rem' : 0 }}>
+          {activeFolders.map((folder) => (
+            <FrostedFolderCard
+              key={folder.name}
+              title={folder.name}
+              count={folder.items.length}
+              showAddButton={false}
+              files={folder.items.map((v) => ({ id: v.id, name: v.title, size: v.fileSizeBytes }))}
+              onClick={() => {
+                setSelectedFolder(folder.name);
+                setActiveVideoId(null);
+              }}
+            />
+          ))}
+        </div>
+      )}
+
+      {visibleVideos.length > 0 && (
+      <div className={`frv-videos-grid ${visibleVideos.length === 1 ? 'frv-videos-grid--single' : ''}`}>
+        {visibleVideos.map((video) => {
           const isVideoUnlocked = canPlayFinalReviewCatalogVideo(video, access);
           const isPlayingThis = isVideoUnlocked && activeVideoId === video.id;
 
@@ -182,6 +232,7 @@ const FinalReviewVideosSection: React.FC<FinalReviewVideosSectionProps> = ({ ser
           );
         })}
       </div>
+      )}
     </section>
   );
 };
