@@ -5,6 +5,7 @@ import { getFirestore } from 'firebase-admin/firestore';
 import {
   applySecurityHeaders,
   getHmacSecret,
+  getTelemetryDb,
   initTelemetryFirebaseAdmin,
   sanitizeText,
 } from './telemetry/_shared.js';
@@ -16,6 +17,89 @@ const STREAM_TOKEN_TTL_MS = 15 * 60 * 1000; // 15 minutes
 const DEFAULT_FIREBASE_PROJECT_ID = 'hpservices-29a44';
 const VIDEO_SOURCE_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
 const ENTITLEMENT_CACHE_TTL_MS = 60 * 1000; // 60 seconds
+const RTDB_CACHE_PREFIX = 'finalReview_cache';
+const RTDB_ENTITLEMENT_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours fallback when Firestore quota is exhausted
+
+async function readRtdbSource(videoId: string): Promise<string | null> {
+  try {
+    const snap = await getTelemetryDb().ref(`${RTDB_CACHE_PREFIX}/sources/${videoId}`).get();
+    const val = snap.val() as { driveFileId?: string } | null;
+    return val?.driveFileId || null;
+  } catch {
+    return null;
+  }
+}
+
+async function writeRtdbSource(videoId: string, driveFileId: string): Promise<void> {
+  try {
+    await getTelemetryDb()
+      .ref(`${RTDB_CACHE_PREFIX}/sources/${videoId}`)
+      .set({ driveFileId, updatedAt: Date.now() });
+  } catch {
+    // non-fatal cache write
+  }
+}
+
+async function readRtdbEntitlement(
+  uid: string
+): Promise<{ isAdmin: boolean; isApprovedSubscriber: boolean } | null> {
+  try {
+    const snap = await getTelemetryDb().ref(`${RTDB_CACHE_PREFIX}/entitlements/${uid}`).get();
+    const val = snap.val() as {
+      isAdmin?: boolean;
+      isApprovedSubscriber?: boolean;
+      updatedAt?: number;
+    } | null;
+    if (!val || typeof val.updatedAt !== 'number') return null;
+    if (Date.now() - val.updatedAt > RTDB_ENTITLEMENT_TTL_MS) return null;
+    return {
+      isAdmin: Boolean(val.isAdmin),
+      isApprovedSubscriber: Boolean(val.isApprovedSubscriber),
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function writeRtdbEntitlement(
+  uid: string,
+  isAdmin: boolean,
+  isApprovedSubscriber: boolean
+): Promise<void> {
+  if (!isAdmin && !isApprovedSubscriber) return;
+  try {
+    await getTelemetryDb()
+      .ref(`${RTDB_CACHE_PREFIX}/entitlements/${uid}`)
+      .set({ isAdmin, isApprovedSubscriber, updatedAt: Date.now() });
+  } catch {
+    // non-fatal cache write
+  }
+}
+
+async function readRtdbPublicFlag(videoId: string): Promise<boolean> {
+  try {
+    const snap = await getTelemetryDb().ref(`${RTDB_CACHE_PREFIX}/publicVideos/${videoId}`).get();
+    return snap.val() === true;
+  } catch {
+    return false;
+  }
+}
+
+async function writeRtdbPublicMap(
+  items: Array<{ id?: string; serviceId?: string; isPublic?: boolean }>
+): Promise<void> {
+  try {
+    const map: Record<string, boolean> = {};
+    for (const item of items) {
+      if (item?.id && String(item?.serviceId || '') === FINAL_REVIEW_SERVICE_ID && item.isPublic === true) {
+        map[item.id] = true;
+      }
+    }
+    await getTelemetryDb().ref(`${RTDB_CACHE_PREFIX}/publicVideos`).set(map);
+  } catch {
+    // non-fatal cache write
+  }
+}
 
 const videoSourceCache = new Map<string, { driveFileId: string; expiresAt: number }>();
 const entitlementCache = new Map<
@@ -106,6 +190,9 @@ async function checkEntitlementViaFirestoreRest(
 
   // 1. Check admins/{uid}
   const adminRes = await fetch(`${baseUrl}/admins/${encodeURIComponent(uid)}`, { headers });
+  if (adminRes.status === 429) {
+    throw new Error('RESOURCE_EXHAUSTED: Firestore quota exceeded on admin check');
+  }
   if (adminRes.ok) {
     return { isAdmin: true, isApprovedSubscriber: true };
   }
@@ -149,6 +236,9 @@ async function checkEntitlementViaFirestoreRest(
     }),
   });
 
+  if (queryRes.status === 429) {
+    throw new Error('RESOURCE_EXHAUSTED: Firestore quota exceeded on entitlement query');
+  }
   if (!queryRes.ok) {
     return { isAdmin: false, isApprovedSubscriber: false };
   }
@@ -299,19 +389,28 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     if (adminSdkAvailable) {
       const db = getFirestore();
-      const catalogSnap = await db.collection('config').doc('finalReviewVideos').get();
-      if (catalogSnap.exists) {
-        const items = (catalogSnap.data()?.items || []) as Array<{
-          id?: string;
-          serviceId?: string;
-          isPublic?: boolean;
-        }>;
-        isPublicVideo = items.some(
-          (item) =>
-            item?.id === videoId &&
-            String(item?.serviceId || '') === FINAL_REVIEW_SERVICE_ID &&
-            item?.isPublic === true
-        );
+      try {
+        const catalogSnap = await db.collection('config').doc('finalReviewVideos').get();
+        if (catalogSnap.exists) {
+          const items = (catalogSnap.data()?.items || []) as Array<{
+            id?: string;
+            serviceId?: string;
+            isPublic?: boolean;
+          }>;
+          isPublicVideo = items.some(
+            (item) =>
+              item?.id === videoId &&
+              String(item?.serviceId || '') === FINAL_REVIEW_SERVICE_ID &&
+              item?.isPublic === true
+          );
+          void writeRtdbPublicMap(items);
+        }
+      } catch (catErr) {
+        if (isFirestoreQuotaError(catErr)) {
+          isPublicVideo = await readRtdbPublicFlag(videoId);
+        } else {
+          throw catErr;
+        }
       }
     } else {
       const projectId = getFirebaseProjectId();
@@ -374,40 +473,49 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const now = Date.now();
       if (!isPublicVideo) {
         const cachedEnt = entitlementCache.get(uid);
-      if (cachedEnt && cachedEnt.expiresAt > now) {
-        isAdmin = cachedEnt.isAdmin;
-        isApprovedSubscriber = cachedEnt.isApprovedSubscriber;
-      } else {
-        const adminSnap = await db.collection('admins').doc(uid).get();
-        isAdmin = adminSnap.exists;
-
-        if (!isAdmin) {
-          const candidateStudentIds = [uid];
+        if (cachedEnt && cachedEnt.expiresAt > now) {
+          isAdmin = cachedEnt.isAdmin;
+          isApprovedSubscriber = cachedEnt.isApprovedSubscriber;
+        } else {
           try {
-            const studentSnap = await db.collection('students').doc(uid).get();
-            const legacyId = studentSnap.data()?.legacyId;
-            if (typeof legacyId === 'string' && legacyId && legacyId !== uid) {
-              candidateStudentIds.push(legacyId);
+            const adminSnap = await db.collection('admins').doc(uid).get();
+            isAdmin = adminSnap.exists;
+
+            if (!isAdmin) {
+              const candidateStudentIds = [uid];
+              try {
+                const studentSnap = await db.collection('students').doc(uid).get();
+                const legacyId = studentSnap.data()?.legacyId;
+                if (typeof legacyId === 'string' && legacyId && legacyId !== uid) {
+                  candidateStudentIds.push(legacyId);
+                }
+              } catch {
+                // ignore legacyId lookup failure
+              }
+
+              const reqSnap = await db
+                .collection(`serviceRequests_${FINAL_REVIEW_SERVICE_ID}`)
+                .where('studentId', 'in', candidateStudentIds)
+                .get();
+
+              isApprovedSubscriber = reqSnap.docs.some((docSnap) =>
+                isApprovedStatusValue(docSnap.data()?.status)
+              );
             }
-          } catch {
-            // ignore legacyId lookup failure
+
+            entitlementCache.set(uid, {
+              isAdmin,
+              isApprovedSubscriber,
+              expiresAt: now + ENTITLEMENT_CACHE_TTL_MS,
+            });
+            void writeRtdbEntitlement(uid, isAdmin, isApprovedSubscriber);
+          } catch (entErr) {
+            if (!isFirestoreQuotaError(entErr)) throw entErr;
+            const rtdbEnt = await readRtdbEntitlement(uid);
+            if (!rtdbEnt) throw entErr;
+            isAdmin = rtdbEnt.isAdmin;
+            isApprovedSubscriber = rtdbEnt.isApprovedSubscriber;
           }
-
-          const reqSnap = await db
-            .collection(`serviceRequests_${FINAL_REVIEW_SERVICE_ID}`)
-            .where('studentId', 'in', candidateStudentIds)
-            .get();
-
-          isApprovedSubscriber = reqSnap.docs.some((docSnap) =>
-            isApprovedStatusValue(docSnap.data()?.status)
-          );
-        }
-
-        entitlementCache.set(uid, {
-          isAdmin,
-          isApprovedSubscriber,
-          expiresAt: now + ENTITLEMENT_CACHE_TTL_MS,
-        });
         }
       }
 
@@ -416,16 +524,25 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         if (cachedSource && cachedSource.expiresAt > now) {
           driveFileId = cachedSource.driveFileId;
         } else {
-          const sourceSnap = await db.collection(FINAL_REVIEW_SOURCES_COLLECTION).doc(videoId).get();
-          if (sourceSnap.exists) {
-            const sourceData = sourceSnap.data() as { serviceId?: string; driveFileId?: string };
-            if (String(sourceData?.serviceId || '') === FINAL_REVIEW_SERVICE_ID && sourceData?.driveFileId) {
-              driveFileId = sourceData.driveFileId;
-              videoSourceCache.set(videoId, {
-                driveFileId,
-                expiresAt: now + VIDEO_SOURCE_CACHE_TTL_MS,
-              });
+          try {
+            const sourceSnap = await db.collection(FINAL_REVIEW_SOURCES_COLLECTION).doc(videoId).get();
+            if (sourceSnap.exists) {
+              const sourceData = sourceSnap.data() as { serviceId?: string; driveFileId?: string };
+              if (String(sourceData?.serviceId || '') === FINAL_REVIEW_SERVICE_ID && sourceData?.driveFileId) {
+                driveFileId = sourceData.driveFileId;
+                videoSourceCache.set(videoId, {
+                  driveFileId,
+                  expiresAt: now + VIDEO_SOURCE_CACHE_TTL_MS,
+                });
+                void writeRtdbSource(videoId, driveFileId);
+              }
             }
+          } catch (srcErr) {
+            if (!isFirestoreQuotaError(srcErr)) throw srcErr;
+            driveFileId = await readRtdbSource(videoId);
+          }
+          if (!driveFileId) {
+            driveFileId = await readRtdbSource(videoId);
           }
         }
       }
