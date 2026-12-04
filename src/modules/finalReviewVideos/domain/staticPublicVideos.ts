@@ -9,6 +9,14 @@ import type { FinalReviewVideoCatalogItem } from './types.ts';
  * Static public Final Review videos that work even when Firestore quota is exhausted.
  * Keep matching driveFileId entries in `api/finalReviewVideoAccess.ts` (`STATIC_PUBLIC_DRIVE_SOURCES`).
  */
+export const STATIC_PUBLIC_DRIVE_IDS: Record<string, string> = {
+  static_edtech_ch1_review: '1p2xw5Q6utWNO2MP0rmFmGmJPWTnM3kQt',
+};
+
+export function getStaticPublicDriveId(videoId: string): string | null {
+  return STATIC_PUBLIC_DRIVE_IDS[videoId] || null;
+}
+
 export const STATIC_PUBLIC_FINAL_REVIEW_VIDEOS: FinalReviewVideoCatalogItem[] = [
   createStaticPublicVideoItem({
     id: 'static_edtech_ch1_review',

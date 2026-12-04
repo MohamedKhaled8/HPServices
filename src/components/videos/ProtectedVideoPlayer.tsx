@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { AlertCircle, Loader2, ShieldAlert } from 'lucide-react';
 import { requestFinalReviewVideoPlayback } from '../../modules/finalReviewVideos/infrastructure/videoAccessClient';
+import { getStaticPublicDriveId } from '../../modules/finalReviewVideos/domain/staticPublicVideos';
 import { toErrorMessage } from '../../utils/errorMessage';
 import '../../styles/FinalReviewVideos.css';
 
@@ -30,7 +31,9 @@ const ProtectedVideoPlayer: React.FC<ProtectedVideoPlayerProps> = ({
   const [watermarkText, setWatermarkText] = useState<string>(fallbackWatermark);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
+  const [useDrivePreviewFallback, setUseDrivePreviewFallback] = useState<boolean>(false);
   const [privacyBlur, setPrivacyBlur] = useState<boolean>(false);
+  const staticPublicDriveId = getStaticPublicDriveId(videoId);
   const [watermarkPos, setWatermarkPos] = useState<{ top: string; left: string }>({
     top: '12%',
     left: '10%',
@@ -41,10 +44,15 @@ const ProtectedVideoPlayer: React.FC<ProtectedVideoPlayerProps> = ({
     setLoading(true);
     setError(null);
     setStreamUrl(null);
+    setUseDrivePreviewFallback(false);
 
     requestFinalReviewVideoPlayback(videoId, controller.signal)
       .then((res) => {
         if (!res.authorized || !res.streamUrl) {
+          if (staticPublicDriveId) {
+            setUseDrivePreviewFallback(true);
+            return;
+          }
           setError(toErrorMessage(res.reason, 'غير مصرح لك بتشغيل هذا الفيديو.'));
           return;
         }
@@ -53,6 +61,10 @@ const ProtectedVideoPlayer: React.FC<ProtectedVideoPlayerProps> = ({
       })
       .catch((err: unknown) => {
         if ((err as { name?: string })?.name === 'AbortError') return;
+        if (staticPublicDriveId) {
+          setUseDrivePreviewFallback(true);
+          return;
+        }
         setError('تعذر بدء تشغيل الفيديو. تحقق من الاتصال بالإنترنت ثم أعد المحاولة.');
       })
       .finally(() => {
@@ -112,7 +124,7 @@ const ProtectedVideoPlayer: React.FC<ProtectedVideoPlayerProps> = ({
     );
   }
 
-  if (error || !streamUrl) {
+    if (error || (!streamUrl && !useDrivePreviewFallback)) {
     return (
       <div className="frv-player-shell" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: '#fca5a5', padding: '1rem', textAlign: 'center', gap: '8px' }}>
         <AlertCircle size={24} />
@@ -127,18 +139,36 @@ const ProtectedVideoPlayer: React.FC<ProtectedVideoPlayerProps> = ({
       onContextMenu={(e) => e.preventDefault()}
       onDragStart={(e) => e.preventDefault()}
     >
-      <video
-        className="frv-player-video"
-        src={streamUrl}
-        controls
-        controlsList="nodownload"
-        disablePictureInPicture
-        playsInline
-        preload="metadata"
-        aria-label={title}
-        onContextMenu={(e) => e.preventDefault()}
-        onDragStart={(e) => e.preventDefault()}
-      />
+      {useDrivePreviewFallback && staticPublicDriveId ? (
+        <iframe
+          className="frv-player-video"
+          src={`https://drive.google.com/file/d/${encodeURIComponent(staticPublicDriveId)}/preview`}
+          title={title}
+          allow="autoplay; fullscreen"
+          allowFullScreen
+          style={{ border: 0 }}
+        />
+      ) : (
+        <video
+          className="frv-player-video"
+          src={streamUrl || undefined}
+          controls
+          controlsList="nodownload"
+          disablePictureInPicture
+          playsInline
+          preload="metadata"
+          aria-label={title}
+          onContextMenu={(e) => e.preventDefault()}
+          onDragStart={(e) => e.preventDefault()}
+          onError={() => {
+            if (staticPublicDriveId) {
+              setUseDrivePreviewFallback(true);
+            } else {
+              setError('تعذر تحميل بث الفيديو. تأكد من صلاحية الملف أو أعد المحاولة.');
+            }
+          }}
+        />
+      )}
 
       {watermarkText && (
         <div
