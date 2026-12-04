@@ -717,11 +717,23 @@
 }
 
 .frv-folders-grid .frosted-folder-container {
+  width: 270px !important;
+  height: 190px !important;
+  flex-shrink: 0;
+}
+
+.frv-folders-grid .folder-back-plate svg,
+.frv-folders-grid .front-pocket-rim-svg {
+  display: block;
   width: 100%;
-  max-width: 270px;
+  height: 100%;
 }
 
 .frv-folder-drop-target {
+  width: 278px;
+  max-width: 100%;
+  display: flex;
+  justify-content: center;
   border-radius: 20px;
   padding: 4px;
   transition: transform 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease;

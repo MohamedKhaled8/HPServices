@@ -35,7 +35,7 @@ const StudentVideosPage: React.FC<StudentVideosPageProps> = ({ onBack }) => {
             <Video size={24} />
           </div>
           <div>
-            <h1 style={{ margin: 0, fontSize: '20px', color: '#1E293B' }}>برنامج المراجعة النهائية</h1>
+            <h1 style={{ margin: 0, fontSize: '20px', color: '#1E293B' }}>الفيديوهات الخاصة بك</h1>
             <p style={{ margin: '5px 0 0 0', fontSize: '13px', color: '#64748B' }}>
               فيديوهات المراجعة النهائية للمشتركين الموافق عليهم
             </p>

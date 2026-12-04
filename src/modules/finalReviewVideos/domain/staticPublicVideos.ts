@@ -22,6 +22,7 @@ export const STATIC_PUBLIC_FINAL_REVIEW_VIDEOS: FinalReviewVideoCatalogItem[] = 
     id: 'static_edtech_ch1_review',
     title: 'مراجعة الفصل الأول تكنولوجيا التعليم',
     fileSizeBytes: 105067315, // ~100.2 MB
+    groupFolder: 'تكنولوجيا',
   }),
 ];
 
@@ -31,6 +32,7 @@ export function createStaticPublicVideoItem(input: {
   description?: string;
   fileName?: string;
   fileSizeBytes?: number;
+  groupFolder?: string;
   order?: number;
 }): FinalReviewVideoCatalogItem {
   const nowIso = '2026-12-04T00:00:00.000Z';
@@ -44,6 +46,7 @@ export function createStaticPublicVideoItem(input: {
     mimeType: 'video/mp4',
     fileSizeBytes: input.fileSizeBytes || 0,
     folderName: FINAL_REVIEW_VIDEOS_FOLDER_NAME,
+    ...(input.groupFolder ? { groupFolder: input.groupFolder } : {}),
     order: input.order ?? -100,
     isPublished: true,
     isPublic: true,
