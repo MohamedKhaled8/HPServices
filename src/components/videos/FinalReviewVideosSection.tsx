@@ -133,7 +133,7 @@ const FinalReviewVideosSection: React.FC<FinalReviewVideosSectionProps> = ({ ser
       </div>
 
       {!selectedFolder && activeFolders.length > 0 && (
-        <div className="folders-grid-premium" style={{ marginTop: '0.5rem', marginBottom: visibleVideos.length > 0 ? '1.25rem' : 0 }}>
+        <div className="folders-grid-premium frv-folders-grid" style={{ marginTop: '0.5rem', marginBottom: visibleVideos.length > 0 ? '1.25rem' : 0 }}>
           {activeFolders.map((folder) => (
             <FrostedFolderCard
               key={folder.name}

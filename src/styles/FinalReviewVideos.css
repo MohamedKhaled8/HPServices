@@ -649,63 +649,124 @@
 }
 
 .frv-multiview-panel__content {
-  flex: 1.
-  padding: 1.25rem.
-  overflow-y: auto.
+  flex: 1;
+  padding: 1.25rem;
+  overflow-y: auto;
 }
 
-/* Video Grid Enhancements */
+/* Video Grid & Responsive Layout */
 .frv-videos-grid {
-  display: grid.
-  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)).
-  gap: 1.25rem.
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  gap: 1.25rem;
+  width: 100%;
 }
 
 .frv-video-card {
-  background: #ffffff.
-  border-radius: 16px.
-  border: 1px solid #e2e8f0.
-  overflow: hidden.
-  display: flex.
-  flex-direction: column.
-  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.05).
-  transition: box-shadow 0.2s ease, transform 0.2s ease.
+  background: #ffffff;
+  border-radius: 16px;
+  border: 1px solid #e2e8f0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.05);
+  transition: box-shadow 0.2s ease, transform 0.2s ease, opacity 0.2s ease;
+}
+
+.frv-video-card[draggable="true"] {
+  cursor: grab;
+}
+
+.frv-video-card--dragging {
+  opacity: 0.55;
+  transform: scale(0.98);
 }
 
 .frv-video-card:hover {
-  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08).
-  transform: translateY(-2px).
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
+  transform: translateY(-2px);
 }
 
 .frv-video-card--previewing {
-  box-shadow: 0 0 0 2px #f97316, 0 8px 24px rgba(15, 23, 42, 0.08).
+  box-shadow: 0 0 0 2px #f97316, 0 8px 24px rgba(15, 23, 42, 0.08);
+}
+
+.frv-card-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+.frv-card-actions .frv-btn {
+  width: 100%;
+  padding: 0.5rem 0.75rem;
+  font-size: 0.84rem;
+}
+
+.frv-card-actions__delete {
+  grid-column: 1 / -1;
+}
+
+.frv-folders-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
+  gap: 1.25rem;
+  width: 100%;
+}
+
+.frv-folder-drop-target {
+  border-radius: 20px;
+  padding: 4px;
+  transition: transform 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease;
+}
+
+.frv-folder-drop-target--active {
+  background: rgba(249, 115, 22, 0.1);
+  box-shadow: 0 0 0 2px #f97316;
+  transform: scale(1.02);
 }
 
 @media (max-width: 640px) {
+  .frv-container {
+    gap: 1rem;
+  }
+
+  .frv-header-card,
+  .frv-upload-card {
+    padding: 1rem;
+    border-radius: 14px;
+  }
+
   .frv-videos-grid {
-    grid-template-columns: 1fr.
-    gap: 0.875rem.
+    grid-template-columns: 1fr;
+    gap: 0.9rem;
+  }
+
+  .frv-folders-grid {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 170px), 1fr));
+    gap: 0.85rem;
   }
 
   .frv-video-stage {
-    aspect-ratio: 16 / 9.
+    aspect-ratio: 16 / 9;
   }
 
   .frv-video-body {
-    padding: 0.75rem 0.875rem.
+    padding: 0.85rem;
   }
 
   .frv-video-title {
-    font-size: 0.9rem.
+    font-size: 0.94rem;
   }
 
   .frv-video-desc {
-    font-size: 0.78rem.
+    font-size: 0.8rem;
   }
 }
 
 @media (min-width: 641px) and (max-width: 1024px) {
   .frv-videos-grid {
-    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)).
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
   }
 }

@@ -15,6 +15,7 @@ import {
   FINAL_REVIEW_VIDEOS_CONFIG_DOC,
   FINAL_REVIEW_VIDEO_SOURCES_COLLECTION,
 } from '../domain/constants.ts';
+import { STATIC_PUBLIC_FINAL_REVIEW_VIDEOS } from '../domain/staticPublicVideos.ts';
 import type {
   FinalReviewVideoCatalogItem,
   FinalReviewVideoSourceRecord,
@@ -275,19 +276,30 @@ export class FirestoreFinalReviewVideosRepository implements IFinalReviewVideosR
   ): Promise<void> {
     const catalogRef = this.getCatalogDocRef();
     const snap = await getDoc(catalogRef);
-    if (!snap.exists()) return;
-
-    const existingItems = normalizeCatalogItems((snap.data() as CatalogDocShape)?.items);
+    const data = snap.exists() ? (snap.data() as CatalogDocShape) : undefined;
+    const existingItems = normalizeCatalogItems(data?.items);
     const nowIso = new Date().toISOString();
-    const nextItems = existingItems.map((item) =>
-      item.id === videoId
-        ? {
-            ...item,
-            ...patch,
-            updatedAt: nowIso,
-          }
-        : item
-    );
+
+    const applyPatch = (item: FinalReviewVideoCatalogItem): FinalReviewVideoCatalogItem => {
+      const merged: FinalReviewVideoCatalogItem = {
+        ...item,
+        ...patch,
+        updatedAt: nowIso,
+      };
+      if ('groupFolder' in patch && !patch.groupFolder) {
+        delete merged.groupFolder;
+      }
+      return merged;
+    };
+
+    let nextItems: FinalReviewVideoCatalogItem[];
+    if (existingItems.some((item) => item.id === videoId)) {
+      nextItems = existingItems.map((item) => (item.id === videoId ? applyPatch(item) : item));
+    } else {
+      const staticMatch = STATIC_PUBLIC_FINAL_REVIEW_VIDEOS.find((item) => item.id === videoId);
+      if (!staticMatch) return;
+      nextItems = [applyPatch(staticMatch), ...existingItems];
+    }
 
     await setDoc(
       catalogRef,

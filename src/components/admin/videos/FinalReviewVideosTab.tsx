@@ -87,6 +87,8 @@ const FinalReviewVideosTab: React.FC<FinalReviewVideosTabProps> = ({ showAlert }
   const [selectedFolder, setSelectedFolder] = useState<string | null>(null);
   const [newFolderName, setNewFolderName] = useState('');
   const [isCreatingFolder, setIsCreatingFolder] = useState(false);
+  const [draggedVideoId, setDraggedVideoId] = useState<string | null>(null);
+  const [dragOverFolder, setDragOverFolder] = useState<string | null>(null);
   const [multiviewMode, setMultiviewMode] = useState<MultiviewMode>('list');
   const [uploadStartTime, setUploadStartTime] = useState<number | null>(null);
   const [lastProgressTime, setLastProgressTime] = useState<number>(0);
@@ -541,32 +543,52 @@ const FinalReviewVideosTab: React.FC<FinalReviewVideosTabProps> = ({ showAlert }
         </form>
 
         {!selectedFolder && folders.length > 0 && (
-          <div className="folders-grid-premium" style={{ marginBottom: visibleVideos.length > 0 ? '1.25rem' : 0 }}>
+          <div className="folders-grid-premium frv-folders-grid" style={{ marginBottom: visibleVideos.length > 0 ? '1.25rem' : 0 }}>
             {folders.map((folderName) => {
               const folderVideos = videos.filter((v) => v.groupFolder === folderName);
+              const isDropActive = dragOverFolder === folderName;
               return (
-                <FrostedFolderCard
+                <div
                   key={folderName}
-                  title={folderName}
-                  count={folderVideos.length}
-                  files={folderVideos.map((v) => ({ id: v.id, name: v.title, size: v.fileSizeBytes }))}
-                  onClick={() => {
-                    setSelectedFolder(folderName);
-                    updateDraft({ groupFolder: folderName });
-                    setPreviewVideoId(null);
+                  className={`frv-folder-drop-target ${isDropActive ? 'frv-folder-drop-target--active' : ''}`}
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = 'move';
+                    if (dragOverFolder !== folderName) setDragOverFolder(folderName);
                   }}
-                  onFileUpload={(files) => {
-                    const file = files[0];
-                    if (!file) return;
-                    const baseName = file.name.replace(/\.[^/.]+$/, '');
-                    updateDraft({
-                      file,
-                      title: state.draft.title.trim() ? state.draft.title : baseName,
-                      groupFolder: folderName,
-                    });
-                    setSelectedFolder(folderName);
+                  onDragLeave={() => {
+                    if (dragOverFolder === folderName) setDragOverFolder(null);
                   }}
-                />
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    setDragOverFolder(null);
+                    const id = e.dataTransfer.getData('text/plain') || draggedVideoId;
+                    setDraggedVideoId(null);
+                    if (id) void handleMoveVideoToFolder(id, folderName);
+                  }}
+                >
+                  <FrostedFolderCard
+                    title={folderName}
+                    count={folderVideos.length}
+                    files={folderVideos.map((v) => ({ id: v.id, name: v.title, size: v.fileSizeBytes }))}
+                    onClick={() => {
+                      setSelectedFolder(folderName);
+                      updateDraft({ groupFolder: folderName });
+                      setPreviewVideoId(null);
+                    }}
+                    onFileUpload={(files) => {
+                      const file = files[0];
+                      if (!file) return;
+                      const baseName = file.name.replace(/\.[^/.]+$/, '');
+                      updateDraft({
+                        file,
+                        title: state.draft.title.trim() ? state.draft.title : baseName,
+                        groupFolder: folderName,
+                      });
+                      setSelectedFolder(folderName);
+                    }}
+                  />
+                </div>
               );
             })}
           </div>
@@ -714,7 +736,17 @@ const FinalReviewVideosTab: React.FC<FinalReviewVideosTabProps> = ({ showAlert }
                 {visibleVideos.map((video) => (
                   <article
                     key={video.id}
-                    className={`frv-video-card ${previewVideoId === video.id ? 'frv-video-card--previewing' : ''}`}
+                    draggable={!selectedFolder && folders.length > 0}
+                    onDragStart={(e) => {
+                      e.dataTransfer.setData('text/plain', video.id);
+                      e.dataTransfer.effectAllowed = 'move';
+                      setDraggedVideoId(video.id);
+                    }}
+                    onDragEnd={() => {
+                      setDraggedVideoId(null);
+                      setDragOverFolder(null);
+                    }}
+                    className={`frv-video-card ${previewVideoId === video.id ? 'frv-video-card--previewing' : ''} ${draggedVideoId === video.id ? 'frv-video-card--dragging' : ''}`}
                   >
                     <div className="frv-video-stage">
                       {previewVideoId === video.id ? (
@@ -755,7 +787,7 @@ const FinalReviewVideosTab: React.FC<FinalReviewVideosTabProps> = ({ showAlert }
                         <span>• {video.isPublished ? 'منشور للطلاب' : 'مخفي'}</span>
                         <span>• {video.isPublic ? 'علني للكل' : 'للمشتركين فقط'}</span>
                       </div>
-                      <div className="frv-actions-row" style={{ marginTop: '0.6rem' }}>
+                      <div className="frv-card-actions">
                         <button
                           type="button"
                           className="frv-btn frv-btn--secondary"
@@ -777,7 +809,7 @@ const FinalReviewVideosTab: React.FC<FinalReviewVideosTabProps> = ({ showAlert }
                         </button>
                         <button
                           type="button"
-                          className="frv-btn frv-btn--danger"
+                          className="frv-btn frv-btn--danger frv-card-actions__delete"
                           disabled={busyVideoId === video.id}
                           onClick={() => handleDeleteVideo(video.id, video.title)}
                         >
