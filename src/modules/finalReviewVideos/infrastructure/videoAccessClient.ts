@@ -15,22 +15,19 @@ export async function requestFinalReviewVideoPlayback(
   }
 
   const currentUser = auth.currentUser;
-  if (!currentUser) {
-    return {
-      authorized: false,
-      reason: 'يرجى تسجيل الدخول أولاً للوصول إلى الفيديو.',
-    };
-  }
+  const idToken = currentUser ? await currentUser.getIdToken().catch(() => '') : '';
 
-  const idToken = await currentUser.getIdToken();
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    Accept: 'application/json',
+  };
+  if (idToken) {
+    headers.Authorization = `Bearer ${idToken}`;
+  }
 
   const response = await fetch('/api/finalReviewVideoAccess', {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${idToken}`,
-      Accept: 'application/json',
-    },
+    headers,
     body: JSON.stringify({
       videoId,
       serviceId: FINAL_REVIEW_SERVICE_ID,

@@ -14,6 +14,8 @@ import {
   Grid,
   ChevronLeft,
   ChevronRight,
+  Globe,
+  Lock,
 } from 'lucide-react';
 import { useStudent } from '../../../context';
 import { useVideoUploadMachine } from '../../../modules/finalReviewVideos/application/useVideoUploadMachine';
@@ -177,6 +179,26 @@ const FinalReviewVideosTab: React.FC<FinalReviewVideosTabProps> = ({ showAlert }
       showAlert('تم الحذف', 'تم حذف الفيديو من قاعدة البيانات وGoogle Drive.', 'success');
     } catch (err: any) {
       showAlert('خطأ', err?.message || 'تعذر حذف الفيديو.', 'error');
+    } finally {
+      setBusyVideoId(null);
+    }
+  };
+
+  const handleTogglePublic = async (videoId: string, currentPublic: boolean) => {
+    setBusyVideoId(videoId);
+    try {
+      await defaultFinalReviewVideosRepository.updateVideoCatalogItem(videoId, {
+        isPublic: !currentPublic,
+      });
+      showAlert(
+        'تم التحديث',
+        !currentPublic
+          ? 'تم فتح الفيديو للجميع (مشتركين وغير مشتركين في المراجعة النهائية).'
+          : 'تم قصر الفيديو على المشتركين الموافق عليهم فقط.',
+        'success'
+      );
+    } catch (err: any) {
+      showAlert('خطأ', err?.message || 'تعذر تحديث صلاحية الوصول للفيديو.', 'error');
     } finally {
       setBusyVideoId(null);
     }
@@ -460,6 +482,7 @@ const FinalReviewVideosTab: React.FC<FinalReviewVideosTabProps> = ({ showAlert }
                             <div className="frv-video-meta">
                               <span>{formatBytes(video.fileSizeBytes)}</span>
                               <span>• {video.isPublished ? 'منشور للطلاب' : 'مخفي'}</span>
+                              <span>• {video.isPublic ? 'علني للكل' : 'للمشتركين فقط'}</span>
                             </div>
                             <div className="frv-actions-row" style={{ marginTop: '0.6rem' }}>
                               <button
@@ -470,6 +493,16 @@ const FinalReviewVideosTab: React.FC<FinalReviewVideosTabProps> = ({ showAlert }
                               >
                                 {video.isPublished ? <EyeOff size={15} /> : <Eye size={15} />}
                                 {video.isPublished ? 'إخفاء' : 'نشر'}
+                              </button>
+                              <button
+                                type="button"
+                                className="frv-btn frv-btn--secondary"
+                                disabled={busyVideoId === video.id}
+                                onClick={() => handleTogglePublic(video.id, Boolean(video.isPublic))}
+                                title={video.isPublic ? 'قصر على المشتركين فقط' : 'فتح للجميع (مشترك أو غير مشترك)'}
+                              >
+                                {video.isPublic ? <Lock size={15} /> : <Globe size={15} />}
+                                {video.isPublic ? 'للمشتركين' : 'علني للكل'}
                               </button>
                               <button
                                 type="button"
@@ -534,6 +567,7 @@ const FinalReviewVideosTab: React.FC<FinalReviewVideosTabProps> = ({ showAlert }
                       <div className="frv-video-meta">
                         <span>{formatBytes(video.fileSizeBytes)}</span>
                         <span>• {video.isPublished ? 'منشور للطلاب' : 'مخفي'}</span>
+                        <span>• {video.isPublic ? 'علني للكل' : 'للمشتركين فقط'}</span>
                       </div>
                       <div className="frv-actions-row" style={{ marginTop: '0.6rem' }}>
                         <button
@@ -544,6 +578,16 @@ const FinalReviewVideosTab: React.FC<FinalReviewVideosTabProps> = ({ showAlert }
                         >
                           {video.isPublished ? <EyeOff size={15} /> : <Eye size={15} />}
                           {video.isPublished ? 'إخفاء' : 'نشر'}
+                        </button>
+                        <button
+                          type="button"
+                          className="frv-btn frv-btn--secondary"
+                          disabled={busyVideoId === video.id}
+                          onClick={() => handleTogglePublic(video.id, Boolean(video.isPublic))}
+                          title={video.isPublic ? 'قصر على المشتركين فقط' : 'فتح للجميع (مشترك أو غير مشترك)'}
+                        >
+                          {video.isPublic ? <Lock size={15} /> : <Globe size={15} />}
+                          {video.isPublic ? 'للمشتركين' : 'علني للكل'}
                         </button>
                         <button
                           type="button"

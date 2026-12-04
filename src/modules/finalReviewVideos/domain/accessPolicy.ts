@@ -147,3 +147,18 @@ export function filterPublishedFinalReviewVideos(
     )
     .sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || b.createdAt.localeCompare(a.createdAt));
 }
+
+/**
+ * Per-video playback check:
+ * - Must belong to Final Review (`serviceId === '8'` or `'final_review'`).
+ * - If `video.isPublic === true`, anyone can play it (subscribed or not).
+ * - Otherwise, requires service-level unlock (admin or approved subscriber).
+ */
+export function canPlayFinalReviewCatalogVideo(
+  video: Pick<FinalReviewVideoCatalogItem, 'serviceId' | 'isPublic'>,
+  access: Pick<FinalReviewAccessEvaluation, 'isUnlocked'>
+): boolean {
+  if (!isFinalReviewServiceScope(video.serviceId)) return false;
+  if (video.isPublic === true) return true;
+  return access.isUnlocked;
+}

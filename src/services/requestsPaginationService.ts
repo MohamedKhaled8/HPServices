@@ -942,7 +942,8 @@ export const subscribeToFilteredRequestsHead = ({
 
     const attachFallbackNewListener = () => {
       const sc = buildStatusConstraint('new')!;
-      const fallbackQ = query(coll, sc);
+      const fallbackLimit = Math.max(pageSize * 3, 100);
+      const fallbackQ = query(coll, sc, limit(fallbackLimit));
       const unsubFb = onSnapshot(
         fallbackQ,
         (snap) => {
@@ -1119,7 +1120,10 @@ export const subscribeToFilteredRequestsHead = ({
 
   const attachFallbackStatusListener = () => {
     const sc = buildStatusConstraint(statusFilter);
-    const fallbackQ = sc ? query(coll, sc) : query(coll, ...buildDateConstraints(dateFrom, dateTo));
+    const fallbackLimit = Math.max(pageSize * 3, 100);
+    const fallbackQ = sc
+      ? query(coll, sc, limit(fallbackLimit))
+      : query(coll, ...buildDateConstraints(dateFrom, dateTo), limit(fallbackLimit));
     const unsubFb = onSnapshot(
       fallbackQ,
       (snap) => {

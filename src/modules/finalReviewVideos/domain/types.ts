@@ -53,6 +53,7 @@ export interface FinalReviewVideoCatalogItem {
   folderName: typeof FINAL_REVIEW_VIDEOS_FOLDER_NAME;
   order: number;
   isPublished: boolean;
+  isPublic?: boolean;
   createdAt: string;
   updatedAt: string;
   createdBy: string;

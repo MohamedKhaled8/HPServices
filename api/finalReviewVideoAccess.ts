@@ -266,12 +266,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   try {
     const authHeader = String(req.headers.authorization || '');
     const idToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-    if (!idToken) {
-      return res.status(401).json({
-        authorized: false,
-        reason: 'يرجى تسجيل الدخول أولاً.',
-      });
-    }
 
     const body = (req.body || {}) as { videoId?: string; serviceId?: string };
     const videoId = sanitizeText(body.videoId, 128);
@@ -288,6 +282,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     let userEmail = '';
     let isAdmin = false;
     let isApprovedSubscriber = false;
+    let isPublicVideo = false;
     let driveFileId: string | null = null;
     let adminSdkAvailable = false;
 
@@ -302,28 +297,83 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       );
     }
 
+    if (adminSdkAvailable) {
+      const db = getFirestore();
+      const catalogSnap = await db.collection('config').doc('finalReviewVideos').get();
+      if (catalogSnap.exists) {
+        const items = (catalogSnap.data()?.items || []) as Array<{
+          id?: string;
+          serviceId?: string;
+          isPublic?: boolean;
+        }>;
+        isPublicVideo = items.some(
+          (item) =>
+            item?.id === videoId &&
+            String(item?.serviceId || '') === FINAL_REVIEW_SERVICE_ID &&
+            item?.isPublic === true
+        );
+      }
+    } else {
+      const projectId = getFirebaseProjectId();
+      const catalogRes = await fetch(
+        `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/(default)/documents/config/finalReviewVideos`,
+        idToken ? { headers: { Authorization: `Bearer ${idToken}` } } : undefined
+      );
+      if (catalogRes.ok) {
+        const catalogJson = (await catalogRes.json()) as {
+          fields?: { items?: { arrayValue?: { values?: Array<{ mapValue?: { fields?: Record<string, { stringValue?: string; booleanValue?: boolean }> } }> } } };
+        };
+        const values = catalogJson?.fields?.items?.arrayValue?.values || [];
+        isPublicVideo = values.some((entry) => {
+          const f = entry?.mapValue?.fields;
+          return (
+            f?.id?.stringValue === videoId &&
+            String(f?.serviceId?.stringValue || '') === FINAL_REVIEW_SERVICE_ID &&
+            f?.isPublic?.booleanValue === true
+          );
+        });
+      }
+    }
+
+    if (!idToken && !isPublicVideo) {
+      return res.status(401).json({
+        authorized: false,
+        reason: 'يرجى تسجيل الدخول أولاً.',
+      });
+    }
+
     const isLocalOrDev = !process.env.VERCEL || process.env.NODE_ENV !== 'production';
 
     if (adminSdkAvailable) {
-      let decoded: { uid: string; email?: string };
-      try {
-        decoded = await getAuth().verifyIdToken(idToken);
-      } catch (authErr: unknown) {
-        const authMsg = authErr instanceof Error ? authErr.message : String(authErr);
-        console.error('[finalReviewVideoAccess] verifyIdToken failed:', authMsg);
-        return res.status(401).json({
-          authorized: false,
-          reason: 'انتهت جلسة تسجيل الدخول. يرجى إعادة تسجيل الدخول.',
-          ...(isLocalOrDev ? { detail: authMsg } : {}),
-        });
+      if (isPublicVideo && !idToken) {
+        uid = 'public';
+      } else {
+        let decoded: { uid: string; email?: string } | undefined;
+        try {
+          decoded = await getAuth().verifyIdToken(idToken);
+        } catch (authErr: unknown) {
+          const authMsg = authErr instanceof Error ? authErr.message : String(authErr);
+          console.error('[finalReviewVideoAccess] verifyIdToken failed:', authMsg);
+          if (!isPublicVideo) {
+            return res.status(401).json({
+              authorized: false,
+              reason: 'انتهت جلسة تسجيل الدخول. يرجى إعادة تسجيل الدخول.',
+              ...(isLocalOrDev ? { detail: authMsg } : {}),
+            });
+          }
+        }
+        if (decoded) {
+          uid = decoded.uid;
+          userEmail = decoded.email || '';
+        } else {
+          uid = 'public';
+        }
       }
-
-      uid = decoded.uid;
-      userEmail = decoded.email || '';
 
       const db = getFirestore();
       const now = Date.now();
-      const cachedEnt = entitlementCache.get(uid);
+      if (!isPublicVideo) {
+        const cachedEnt = entitlementCache.get(uid);
       if (cachedEnt && cachedEnt.expiresAt > now) {
         isAdmin = cachedEnt.isAdmin;
         isApprovedSubscriber = cachedEnt.isApprovedSubscriber;
@@ -358,9 +408,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           isApprovedSubscriber,
           expiresAt: now + ENTITLEMENT_CACHE_TTL_MS,
         });
+        }
       }
 
-      if (isAdmin || isApprovedSubscriber) {
+      if (isAdmin || isApprovedSubscriber || isPublicVideo) {
         const cachedSource = videoSourceCache.get(videoId);
         if (cachedSource && cachedSource.expiresAt > now) {
           driveFileId = cachedSource.driveFileId;
@@ -380,26 +431,33 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
     } else {
       // Fallback when Firebase Admin service account env vars are not configured on server
-      const verified = await verifyIdTokenViaRest(idToken);
-      if (!verified) {
-        return res.status(401).json({
-          authorized: false,
-          reason: 'انتهت جلسة تسجيل الدخول. يرجى إعادة تسجيل الدخول.',
-        });
+      if (isPublicVideo && !idToken) {
+        uid = 'public';
+      } else {
+        const verified = idToken ? await verifyIdTokenViaRest(idToken) : null;
+        if (!verified && !isPublicVideo) {
+          return res.status(401).json({
+            authorized: false,
+            reason: 'انتهت جلسة تسجيل الدخول. يرجى إعادة تسجيل الدخول.',
+          });
+        }
+        if (verified) {
+          uid = verified.uid;
+          userEmail = verified.email;
+          const entitlement = await checkEntitlementViaFirestoreRest(uid, idToken);
+          isAdmin = entitlement.isAdmin;
+          isApprovedSubscriber = entitlement.isApprovedSubscriber;
+        } else {
+          uid = 'public';
+        }
       }
-      uid = verified.uid;
-      userEmail = verified.email;
 
-      const entitlement = await checkEntitlementViaFirestoreRest(uid, idToken);
-      isAdmin = entitlement.isAdmin;
-      isApprovedSubscriber = entitlement.isApprovedSubscriber;
-
-      if (isAdmin || isApprovedSubscriber) {
+      if (isAdmin || isApprovedSubscriber || isPublicVideo) {
         driveFileId = await resolveDriveFileIdViaCatalogFallback(videoId, idToken);
       }
     }
 
-    if (!isAdmin && !isApprovedSubscriber) {
+    if (!isAdmin && !isApprovedSubscriber && !isPublicVideo) {
       return res.status(403).json({
         authorized: false,
         reason: 'للمشتركين فقط — اشترك في خدمة المراجعة النهائية وانتظر الموافقة لفتح الفيديو',

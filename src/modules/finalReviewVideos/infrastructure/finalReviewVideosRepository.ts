@@ -30,7 +30,7 @@ export interface IFinalReviewVideosRepository {
   ): Promise<void>;
   updateVideoCatalogItem(
     videoId: string,
-    patch: Partial<Pick<FinalReviewVideoCatalogItem, 'title' | 'description' | 'isPublished' | 'order'>>
+    patch: Partial<Pick<FinalReviewVideoCatalogItem, 'title' | 'description' | 'isPublished' | 'isPublic' | 'order'>>
   ): Promise<void>;
   deleteVideoRecord(videoId: string): Promise<string | null>;
   getVideoSourceForAdmin(videoId: string): Promise<FinalReviewVideoSourceRecord | null>;

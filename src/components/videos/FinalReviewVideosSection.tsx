@@ -1,6 +1,7 @@
 import React, { Suspense, useState } from 'react';
-import { Lock, Play, Video, Loader2, CheckCircle2 } from 'lucide-react';
+import { Lock, Play, Video, Loader2, CheckCircle2, Globe } from 'lucide-react';
 import { useFinalReviewVideos } from '../../modules/finalReviewVideos/application/useFinalReviewVideos';
+import { canPlayFinalReviewCatalogVideo } from '../../modules/finalReviewVideos/domain/accessPolicy';
 import { FINAL_REVIEW_SERVICE_ID } from '../../modules/finalReviewVideos/domain/constants';
 import { toErrorMessage } from '../../utils/errorMessage';
 import '../../styles/FinalReviewVideos.css';
@@ -102,7 +103,8 @@ const FinalReviewVideosSection: React.FC<FinalReviewVideosSectionProps> = ({ ser
 
       <div className={`frv-videos-grid ${videos.length === 1 ? 'frv-videos-grid--single' : ''}`}>
         {videos.map((video) => {
-          const isPlayingThis = access.isUnlocked && activeVideoId === video.id;
+          const isVideoUnlocked = canPlayFinalReviewCatalogVideo(video, access);
+          const isPlayingThis = isVideoUnlocked && activeVideoId === video.id;
 
           return (
             <article
@@ -128,7 +130,7 @@ const FinalReviewVideosSection: React.FC<FinalReviewVideosSectionProps> = ({ ser
                 ) : (
                   <>
                     <div className="frv-video-preview-bg" />
-                    {access.isUnlocked ? (
+                    {isVideoUnlocked ? (
                       <button
                         type="button"
                         className="frv-btn frv-btn--primary"
@@ -155,6 +157,24 @@ const FinalReviewVideosSection: React.FC<FinalReviewVideosSectionProps> = ({ ser
                 {video.description && <p className="frv-video-desc">{video.description}</p>}
                 <div className="frv-video-meta">
                   <span>المراجعة النهائية</span>
+                  {video.isPublic && (
+                    <span
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                        color: '#047857',
+                        background: '#d1fae5',
+                        padding: '2px 8px',
+                        borderRadius: '999px',
+                        fontWeight: 600,
+                        fontSize: '0.75rem',
+                      }}
+                    >
+                      <Globe size={12} />
+                      متاح للجميع
+                    </span>
+                  )}
                   {video.fileSizeBytes > 0 && <span>• {formatBytes(video.fileSizeBytes)}</span>}
                 </div>
               </div>
