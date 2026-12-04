@@ -156,11 +156,9 @@ const fetchPrimaryCollectionCount = async (
     if (isMissingIndexError(err)) {
       try {
         const sc = buildStatusConstraint(statusFilter);
-        const fallbackQuery = sc ? query(coll, sc) : query(coll, ...buildDateConstraints(dateFrom, dateTo));
-        const docsSnap = await getDocs(fallbackQuery);
-        return docsSnap.docs
-          .map((d) => mapDocToRequest(d, serviceId))
-          .filter((r) => matchesStatusAndDateFilter(r, statusFilter, dateFrom, dateTo)).length;
+        const fallbackCountQ = sc ? query(coll, sc) : query(coll);
+        const snap = await getCountFromServer(fallbackCountQ);
+        return snap.data().count || 0;
       } catch (fallbackErr) {
         logger.warn(`Fallback count error for service ${serviceId}:`, fallbackErr);
         return null;
@@ -190,10 +188,8 @@ const fetchLegacyCollectionCount = async (
     } catch (err) {
       if (isMissingIndexError(err)) {
         try {
-          const docsSnap = await getDocs(query(legacyColl, svcConstraint));
-          return docsSnap.docs
-            .map((d) => mapDocToRequest(d, serviceId))
-            .filter((r) => matchesStatusAndDateFilter(r, statusFilter, dateFrom, dateTo)).length;
+          const snap = await getCountFromServer(query(legacyColl, svcConstraint));
+          return snap.data().count || 0;
         } catch (fallbackErr) {
           logger.warn(`Fallback legacy count error for service ${serviceId}:`, fallbackErr);
           return 0;
