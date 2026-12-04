@@ -6,6 +6,7 @@ import {
   getLockedVideoOverlayMessage,
 } from '../domain/accessPolicy.ts';
 import { FINAL_REVIEW_SERVICE_ID } from '../domain/constants.ts';
+import { STATIC_PUBLIC_FINAL_REVIEW_VIDEOS } from '../domain/staticPublicVideos.ts';
 import type { FinalReviewVideoCatalogItem } from '../domain/types.ts';
 import { defaultFinalReviewVideosRepository } from '../infrastructure/finalReviewVideosRepository.ts';
 import { toErrorMessage } from '../../../utils/errorMessage.ts';
@@ -31,7 +32,11 @@ export function useFinalReviewVideos(options?: {
         setLoadError(null);
       },
       (err) => {
-        setLoadError(toErrorMessage(err, 'تعذر تحميل قائمة فيديوهات المراجعة النهائية.'));
+        if (STATIC_PUBLIC_FINAL_REVIEW_VIDEOS.length > 0) {
+          setLoadError(null);
+        } else {
+          setLoadError(toErrorMessage(err, 'تعذر تحميل قائمة فيديوهات المراجعة النهائية.'));
+        }
         setIsLoading(false);
       }
     );
@@ -51,8 +56,16 @@ export function useFinalReviewVideos(options?: {
 
   const videos = useMemo(() => {
     if (access.reason === 'wrong_service') return [];
-    if (includeUnpublished) return allVideos;
-    return filterPublishedFinalReviewVideos(allVideos);
+    const mergedMap = new Map<string, FinalReviewVideoCatalogItem>();
+    for (const item of STATIC_PUBLIC_FINAL_REVIEW_VIDEOS) {
+      mergedMap.set(item.id, item);
+    }
+    for (const item of allVideos) {
+      mergedMap.set(item.id, item);
+    }
+    const merged = Array.from(mergedMap.values());
+    if (includeUnpublished) return merged;
+    return filterPublishedFinalReviewVideos(merged);
   }, [access.reason, allVideos, includeUnpublished]);
 
   const lockedMessage = useMemo(() => getLockedVideoOverlayMessage(access), [access]);

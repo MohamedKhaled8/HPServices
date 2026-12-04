@@ -20,6 +20,11 @@ const ENTITLEMENT_CACHE_TTL_MS = 60 * 1000; // 60 seconds
 const RTDB_CACHE_PREFIX = 'finalReview_cache';
 const RTDB_ENTITLEMENT_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours fallback when Firestore quota is exhausted
 
+/** Static public Final Review videos (`videoId -> driveFileId`) that bypass Firestore completely. */
+const STATIC_PUBLIC_DRIVE_SOURCES: Record<string, string> = {
+  static_edtech_ch1_review: '1p2xw5Q6utWNO2MP0rmFmGmJPWTnM3kQt',
+};
+
 async function readRtdbSource(videoId: string): Promise<string | null> {
   try {
     const snap = await getTelemetryDb().ref(`${RTDB_CACHE_PREFIX}/sources/${videoId}`).get();
@@ -365,6 +370,24 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(400).json({
         authorized: false,
         reason: 'طلب غير صالح أو خارج نطاق خدمة المراجعة النهائية.',
+      });
+    }
+
+    const staticDriveFileId = STATIC_PUBLIC_DRIVE_SOURCES[videoId];
+    if (staticDriveFileId) {
+      const exp = Date.now() + STREAM_TOKEN_TTL_MS;
+      const streamToken = signFinalReviewStreamToken({
+        uid: 'public',
+        videoId,
+        serviceId: FINAL_REVIEW_SERVICE_ID,
+        driveFileId: staticDriveFileId,
+        exp,
+      });
+      return res.status(200).json({
+        authorized: true,
+        streamUrl: `/api/finalReviewVideoStream?token=${encodeURIComponent(streamToken)}`,
+        expiresAt: exp,
+        watermarkText: 'public',
       });
     }
 
