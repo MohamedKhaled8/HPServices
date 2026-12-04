@@ -115,20 +115,14 @@ const ProtectedVideoPlayer: React.FC<ProtectedVideoPlayerProps> = ({
       }
     };
 
-    const onBlur = () => setPrivacyBlur(true);
-    const onFocus = () => setPrivacyBlur(false);
     const onVisibility = () => {
-      if (document.hidden) setPrivacyBlur(true);
+      setPrivacyBlur(document.hidden);
     };
 
     window.addEventListener('keydown', onKeyDown, true);
-    window.addEventListener('blur', onBlur);
-    window.addEventListener('focus', onFocus);
     document.addEventListener('visibilitychange', onVisibility);
     return () => {
       window.removeEventListener('keydown', onKeyDown, true);
-      window.removeEventListener('blur', onBlur);
-      window.removeEventListener('focus', onFocus);
       document.removeEventListener('visibilitychange', onVisibility);
     };
   }, []);
@@ -179,12 +173,13 @@ const ProtectedVideoPlayer: React.FC<ProtectedVideoPlayerProps> = ({
             }}
             style={{
               position: 'absolute',
-              top: 0,
-              right: 0,
-              width: '68px',
-              height: '58px',
+              top: '8px',
+              right: '8px',
+              width: '50px',
+              height: '46px',
               zIndex: 4,
-              background: 'transparent',
+              background: '#0f172a',
+              borderRadius: '8px',
             }}
           />
         </>
