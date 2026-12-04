@@ -8,6 +8,7 @@ import {
   type Firestore
 } from 'firebase/firestore';
 import { getStorage } from 'firebase/storage';
+import { getDatabase } from 'firebase/database';
 
 // Firebase configuration using Environment Variables for better security/portability
 export const firebaseConfig = {
@@ -47,5 +48,6 @@ try {
 }
 export const db = dbInstance;
 export const storage = getStorage(app);
+export const rtdb = getDatabase(app);
 
 export default app;

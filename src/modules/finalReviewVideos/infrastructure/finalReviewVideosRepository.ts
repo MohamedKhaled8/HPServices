@@ -6,7 +6,8 @@ import {
   onSnapshot,
   serverTimestamp,
 } from 'firebase/firestore';
-import { db } from '../../../config/firebase.ts';
+import { ref as rtdbRef, set as rtdbSet, remove as rtdbRemove } from 'firebase/database';
+import { db, rtdb } from '../../../config/firebase.ts';
 import {
   FINAL_REVIEW_SERVICE_ID,
   FINAL_REVIEW_SERVICE_KEY,
@@ -75,6 +76,44 @@ function normalizeCatalogItems(raw: unknown): FinalReviewVideoCatalogItem[] {
     )
     .map((item) => sanitizeForFirestore(item))
     .sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || b.createdAt.localeCompare(a.createdAt));
+}
+
+const RTDB_CACHE_PREFIX = 'finalReview_cache';
+
+async function syncRtdbPublicMap(items: FinalReviewVideoCatalogItem[]): Promise<void> {
+  try {
+    const publicMap: Record<string, boolean> = {};
+    for (const item of items) {
+      if (item?.id && item.isPublic === true) {
+        publicMap[item.id] = true;
+      }
+    }
+    await rtdbSet(rtdbRef(rtdb, `${RTDB_CACHE_PREFIX}/publicVideos`), publicMap);
+  } catch {
+    // non-fatal mirror
+  }
+}
+
+async function syncRtdbSource(videoId: string, driveFileId: string): Promise<void> {
+  try {
+    await rtdbSet(rtdbRef(rtdb, `${RTDB_CACHE_PREFIX}/sources/${videoId}`), {
+      driveFileId,
+      updatedAt: Date.now(),
+    });
+  } catch {
+    // non-fatal mirror
+  }
+}
+
+async function removeRtdbVideoCache(videoId: string): Promise<void> {
+  try {
+    await Promise.all([
+      rtdbRemove(rtdbRef(rtdb, `${RTDB_CACHE_PREFIX}/sources/${videoId}`)),
+      rtdbRemove(rtdbRef(rtdb, `${RTDB_CACHE_PREFIX}/publicVideos/${videoId}`)),
+    ]);
+  } catch {
+    // non-fatal mirror
+  }
 }
 
 export class FirestoreFinalReviewVideosRepository implements IFinalReviewVideosRepository {
@@ -149,11 +188,16 @@ export class FirestoreFinalReviewVideosRepository implements IFinalReviewVideosR
       }),
       { merge: true }
     );
+
+    void Promise.all([
+      syncRtdbSource(sourceRecord.videoId, sourceRecord.driveFileId),
+      syncRtdbPublicMap(nextItems),
+    ]);
   }
 
   public async updateVideoCatalogItem(
     videoId: string,
-    patch: Partial<Pick<FinalReviewVideoCatalogItem, 'title' | 'description' | 'isPublished' | 'order'>>
+    patch: Partial<Pick<FinalReviewVideoCatalogItem, 'title' | 'description' | 'isPublished' | 'isPublic' | 'order'>>
   ): Promise<void> {
     const catalogRef = this.getCatalogDocRef();
     const snap = await getDoc(catalogRef);
@@ -181,6 +225,8 @@ export class FirestoreFinalReviewVideosRepository implements IFinalReviewVideosR
       }),
       { merge: true }
     );
+
+    void syncRtdbPublicMap(nextItems);
   }
 
   public async deleteVideoRecord(videoId: string): Promise<string | null> {
@@ -213,6 +259,7 @@ export class FirestoreFinalReviewVideosRepository implements IFinalReviewVideosR
     }
 
     await deleteDoc(this.getSourceDocRef(videoId)).catch(() => {});
+    void removeRtdbVideoCache(videoId);
     return driveFileId;
   }
 
