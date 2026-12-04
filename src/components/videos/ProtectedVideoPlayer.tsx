@@ -98,21 +98,39 @@ const ProtectedVideoPlayer: React.FC<ProtectedVideoPlayerProps> = ({
 
       if (
         (hasMod && (key === 's' || key === 'u' || key === 'p')) ||
-        (hasMod && e.shiftKey && (key === 'i' || key === 'j' || key === 'c')) ||
+        (hasMod && e.shiftKey && (key === 'i' || key === 'j' || key === 'c' || key === 'k' || key === 's')) ||
         e.key === 'F12'
       ) {
         e.preventDefault();
         e.stopPropagation();
+        if (e.shiftKey && key === 's') {
+          setPrivacyBlur(true);
+          window.setTimeout(() => setPrivacyBlur(false), 3000);
+        }
       }
 
       if (e.key === 'PrintScreen') {
         setPrivacyBlur(true);
-        window.setTimeout(() => setPrivacyBlur(false), 2500);
+        window.setTimeout(() => setPrivacyBlur(false), 3000);
       }
     };
 
+    const onBlur = () => setPrivacyBlur(true);
+    const onFocus = () => setPrivacyBlur(false);
+    const onVisibility = () => {
+      if (document.hidden) setPrivacyBlur(true);
+    };
+
     window.addEventListener('keydown', onKeyDown, true);
-    return () => window.removeEventListener('keydown', onKeyDown, true);
+    window.addEventListener('blur', onBlur);
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true);
+      window.removeEventListener('blur', onBlur);
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
   }, []);
 
   if (loading) {
@@ -136,18 +154,40 @@ const ProtectedVideoPlayer: React.FC<ProtectedVideoPlayerProps> = ({
   return (
     <div
       className={`frv-player-shell ${privacyBlur ? 'frv-player-shell--privacy-blur' : ''}`}
+      style={{ userSelect: 'none', WebkitUserSelect: 'none' }}
       onContextMenu={(e) => e.preventDefault()}
       onDragStart={(e) => e.preventDefault()}
     >
       {useDrivePreviewFallback && staticPublicDriveId ? (
-        <iframe
-          className="frv-player-video"
-          src={`https://drive.google.com/file/d/${encodeURIComponent(staticPublicDriveId)}/preview`}
-          title={title}
-          allow="autoplay; fullscreen"
-          allowFullScreen
-          style={{ border: 0 }}
-        />
+        <>
+          <iframe
+            className="frv-player-video"
+            src={`https://drive.google.com/file/d/${encodeURIComponent(staticPublicDriveId)}/preview`}
+            title={title}
+            sandbox="allow-scripts allow-same-origin allow-presentation"
+            allow="autoplay; fullscreen"
+            allowFullScreen
+            style={{ border: 0 }}
+          />
+          <div
+            aria-hidden="true"
+            title=""
+            onContextMenu={(e) => e.preventDefault()}
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+            }}
+            style={{
+              position: 'absolute',
+              top: 0,
+              right: 0,
+              width: '68px',
+              height: '58px',
+              zIndex: 4,
+              background: 'transparent',
+            }}
+          />
+        </>
       ) : (
         <video
           className="frv-player-video"
