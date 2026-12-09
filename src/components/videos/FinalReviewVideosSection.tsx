@@ -3,6 +3,7 @@ import { Lock, Video, Loader2, CheckCircle2, ArrowRight } from 'lucide-react';
 import { useFinalReviewVideos } from '../../modules/finalReviewVideos/application/useFinalReviewVideos';
 import { canPlayFinalReviewCatalogVideo } from '../../modules/finalReviewVideos/domain/accessPolicy';
 import { FINAL_REVIEW_SERVICE_ID } from '../../modules/finalReviewVideos/domain/constants';
+import { installFinalReviewDevAccessGuards } from '../../modules/finalReviewVideos/domain/devAccessGuards';
 import { primeFolderExams } from '../../modules/exams/infrastructure/folderExamsCache';
 import { FrostedFolderCard } from '../../page/assignments/components/common/FrostedFolderCard';
 import { toErrorMessage } from '../../utils/errorMessage';
@@ -31,6 +32,12 @@ const FinalReviewVideosSection: React.FC<FinalReviewVideosSectionProps> = ({ ser
     if (!access.isAuthenticated) return;
     void primeFolderExams();
   }, [access.isAuthenticated]);
+
+  // Dev-only hardened access (DevTools / context menu) for exams & final-review videos.
+  useEffect(() => {
+    const cleanup = installFinalReviewDevAccessGuards();
+    return cleanup;
+  }, []);
 
   const [activeVideoId, setActiveVideoId] = useState<string | null>(null);
   const [selectedFolder, setSelectedFolder] = useState<string | null>(null);
