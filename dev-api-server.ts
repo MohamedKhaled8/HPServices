@@ -19,8 +19,8 @@ if (existsSync(envLocalPath)) {
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
 
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
+app.use(express.json({ limit: '15mb' }));
+app.use(express.urlencoded({ extended: true, limit: '15mb' }));
 
 function loadHandler(filePath: string) {
   const fullPath = resolve(__dirname, filePath);
@@ -65,6 +65,7 @@ async function setupRoutes() {
     '/finalReviewVideoAccess': loadHandler('./api/finalReviewVideoAccess.ts'),
     '/finalReviewVideoStream': loadHandler('./api/finalReviewVideoStream.ts'),
     '/updateUserPassword': loadHandler('./api/updateUserPassword.ts'),
+    '/exams': loadHandler('./api/exams.ts'),
   };
 
   const telemetryHandlers = {

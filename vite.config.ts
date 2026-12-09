@@ -1,7 +1,15 @@
 import { createRequire } from 'module'
+import { existsSync } from 'fs'
+import { resolve } from 'path'
+import dotenv from 'dotenv'
 import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import { nodePolyfills } from 'vite-plugin-node-polyfills'
+
+dotenv.config({ path: resolve(process.cwd(), '.env') })
+if (existsSync(resolve(process.cwd(), '.env.local'))) {
+  dotenv.config({ path: resolve(process.cwd(), '.env.local'), override: true })
+}
 
 const require = createRequire(import.meta.url)
 
@@ -26,10 +34,67 @@ function telemetryDevMiddlewarePlugin(): Plugin {
   }
 }
 
+function examsDevMiddlewarePlugin(): Plugin {
+  return {
+    name: 'hp-exams-local-api',
+    configureServer(server) {
+      server.middlewares.use(async (req, res, next) => {
+        const url = req.url || ''
+        if (!url.startsWith('/api/exams') && !url.startsWith('/api/getDriveToken')) return next()
+        try {
+          const modPath = url.startsWith('/api/exams') ? './api/exams.ts' : './api/getDriveToken.ts'
+          const { tsImport } = await import('tsx/esm/api')
+          const mod = await tsImport(modPath, import.meta.url)
+          const handler = mod.default || mod
+          const parsedUrl = new URL(url, 'http://localhost')
+          const query: Record<string, string> = {}
+          parsedUrl.searchParams.forEach((v, k) => { query[k] = v })
+          let body: any = {}
+          if (req.method === 'POST') {
+            const chunks: Buffer[] = []
+            for await (const chunk of req) chunks.push(Buffer.from(chunk))
+            const raw = Buffer.concat(chunks).toString('utf8')
+            if (raw) {
+              try {
+                body = JSON.parse(raw)
+              } catch {
+                res.statusCode = 400
+                res.setHeader('Content-Type', 'application/json')
+                res.end(JSON.stringify({ error: 'Invalid JSON request body' }))
+                return
+              }
+            }
+          }
+          res.statusCode = 200
+          const vReq = { method: req.method, headers: req.headers, query, body }
+          const vRes: any = {
+            setHeader: (k: string, v: string) => res.setHeader(k, v),
+            status: (code: number) => { res.statusCode = code; return vRes },
+            json: (data: unknown) => {
+              if (!res.headersSent) res.setHeader('Content-Type', 'application/json')
+              res.end(JSON.stringify(data))
+            },
+            end: (data?: string) => res.end(data),
+          }
+          await handler(vReq, vRes)
+        } catch (err: any) {
+          console.error('[examsDevMiddleware]', err)
+          if (!res.headersSent) {
+            res.statusCode = 500
+            res.setHeader('Content-Type', 'application/json')
+            res.end(JSON.stringify({ error: err?.message || 'Local API middleware error' }))
+          }
+        }
+      })
+    },
+  }
+}
+
 export default defineConfig({
   base: '/',
   plugins: [
     telemetryDevMiddlewarePlugin(),
+    examsDevMiddlewarePlugin(),
     react(),
     nodePolyfills({
       include: ['buffer', 'stream', 'util', 'crypto', 'path', 'fs'],

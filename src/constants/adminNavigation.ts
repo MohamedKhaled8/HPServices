@@ -17,7 +17,8 @@ import {
   Bot,
   Brain,
   Database,
-  Video
+  Video,
+  FileQuestion
 } from 'lucide-react';
 
 export type AdminTabId =
@@ -31,6 +32,7 @@ export type AdminTabId =
   | 'electronicPaymentCodes'
   | 'finalReview'
   | 'finalReviewVideos'
+  | 'exams'
   | 'graduationProject'
   | 'statementEnrollment'
   | 'users'
@@ -81,6 +83,7 @@ const ADMIN_NAVIGATION: AdminNavGroup[] = [
       { id: 'electronicPaymentCodes', label: 'اكواد مصاريف', icon: CreditCard, kind: 'tab' },
       { id: 'finalReview', label: 'مراجعة', icon: Search, kind: 'tab' },
       { id: 'finalReviewVideos', label: 'ملفات المراجعة النهائية', icon: Video, kind: 'tab' },
+      { id: 'exams', label: 'إضافة امتحان', icon: FileQuestion, kind: 'tab' },
       { id: 'graduationProject', label: 'مشروع', icon: GraduationCap, kind: 'tab' },
       { id: 'statementEnrollment', label: 'إفادة وإثبات قيد', icon: FileCheck, kind: 'tab' },
       { id: 'services', label: 'إدارة الخدمات', icon: Settings, kind: 'tab' },

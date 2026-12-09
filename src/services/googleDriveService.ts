@@ -88,40 +88,11 @@ export const getGoogleDriveAccessToken = async (timeoutMs = DRIVE_TIMEOUT_MS): P
       );
     }
 
-    // 2. Direct client-side refresh fallback (if env vars are present)
-    const clientId = import.meta.env?.VITE_GOOGLE_DRIVE_CLIENT_ID;
-    const clientSecret = import.meta.env?.VITE_GOOGLE_DRIVE_CLIENT_SECRET;
-    const refreshToken = import.meta.env?.VITE_GOOGLE_DRIVE_REFRESH_TOKEN;
-
-    if (!clientId || !clientSecret || !refreshToken) {
-      throw new Error(
-        'فشل الاتصال بـ /api/getDriveToken (404) — شغّل السيرفر بـ vercel dev على localhost:3000 بدل npm run dev'
-      );
-    }
-
-    const tokenResponse = await fetchWithTimeout(
-      'https://oauth2.googleapis.com/token',
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          client_id: clientId,
-          client_secret: clientSecret,
-          refresh_token: refreshToken,
-          grant_type: 'refresh_token',
-        }),
-      },
-      timeoutMs
+    // SECURITY: The backend (server-side Google credentials) is the ONLY token source.
+    // Client-side VITE_ secrets must never be used to mint Drive tokens (they are public in the bundle).
+    throw new Error(
+      'فشل الحصول على توكن Google Drive من /api/getDriveToken — لم يتم توفير توكن من الخادم.'
     );
-
-    if (!tokenResponse.ok) {
-      const errData = await tokenResponse.json().catch(() => ({}));
-      const errMessage = errData.error_description || errData.error || tokenResponse.statusText;
-      throw new Error(`Failed to get Google Drive access token: ${errMessage}`);
-    }
-
-    const tokenData = await tokenResponse.json();
-    return { accessToken: tokenData.access_token, expiresIn: tokenData.expires_in };
   });
 };
 

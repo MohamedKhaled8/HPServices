@@ -20,7 +20,7 @@
     "crypto:provision": "node scripts/provisionAutomationCrypto.cjs",
     "restore:orders": "node scripts/restoreOrdersFromCloudinary.cjs",
     "restore:enrich": "node scripts/enrichRestoredOrders.cjs",
-    "test": "node --experimental-strip-types --test src/App.smoke.test.ts src/utils/servicePaymentNumber.test.ts src/utils/backgroundImages.test.ts src/services/cloudinaryDestroy.test.ts src/modules/telemetry/domain/usecases/telemetryUseCases.test.ts src/utils/assignmentClassifier.test.ts src/utils/studentTrackSyncCore.test.ts src/page/assignments/utils/folderUploadUtils.test.ts src/page/assignments/utils/folderHierarchyParser.test.ts src/page/assignments/utils/folderUtils.test.ts src/page/assignments/utils/fifoQueueAndNestedUpload.test.ts src/services/authPersistenceService.test.ts src/components/common/LoadingState.test.ts src/components/common/morphingSquare.test.ts src/utils/requestsPaginationCore.test.ts src/utils/hybridPaginationAlignment.test.ts src/services/requestsStatsService.test.ts src/services/studentRequestsCountService.test.ts src/page/assignments/components/common/FolderCard.test.ts src/components/common/UploadSnackbar.test.ts src/services/googleDriveService.test.ts src/services/requestsSearchService.test.ts src/page/assignments/utils/folderUploadContract.test.ts src/page/assignments/utils/folderDeleteTimeoutDistribution.test.ts src/page/assignments/utils/folderRename.test.ts src/utils/smartDistributionSpecialtyFilter.test.ts src/modules/finalReviewVideos/domain/accessPolicy.test.ts src/modules/finalReviewVideos/infrastructure/googleDriveVideosStorage.test.ts src/modules/finalReviewVideos/application/videoUploadStateMachine.test.ts"
+    "test": "node --experimental-strip-types --test src/App.smoke.test.ts src/utils/servicePaymentNumber.test.ts src/utils/backgroundImages.test.ts src/services/cloudinaryDestroy.test.ts src/modules/telemetry/domain/usecases/telemetryUseCases.test.ts src/utils/assignmentClassifier.test.ts src/utils/studentTrackSyncCore.test.ts src/page/assignments/utils/folderUploadUtils.test.ts src/page/assignments/utils/folderHierarchyParser.test.ts src/page/assignments/utils/folderUtils.test.ts src/page/assignments/utils/fifoQueueAndNestedUpload.test.ts src/services/authPersistenceService.test.ts src/components/common/LoadingState.test.ts src/components/common/morphingSquare.test.ts src/utils/requestsPaginationCore.test.ts src/utils/hybridPaginationAlignment.test.ts src/services/requestsStatsService.test.ts src/services/studentRequestsCountService.test.ts src/page/assignments/components/common/FolderCard.test.ts src/components/common/UploadSnackbar.test.ts src/services/googleDriveService.test.ts src/services/requestsSearchService.test.ts src/page/assignments/utils/folderUploadContract.test.ts src/page/assignments/utils/folderDeleteTimeoutDistribution.test.ts src/page/assignments/utils/folderRename.test.ts src/utils/smartDistributionSpecialtyFilter.test.ts src/modules/finalReviewVideos/domain/accessPolicy.test.ts src/modules/finalReviewVideos/infrastructure/googleDriveVideosStorage.test.ts src/modules/finalReviewVideos/application/videoUploadStateMachine.test.ts src/modules/exams/infrastructure/folderExamsCacheCore.test.ts src/modules/exams/exams.test.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.93.1",
@@ -36,12 +36,14 @@
     "lottie-react": "^2.4.1",
     "lucide-react": "^0.263.1",
     "megajs": "^1.3.9",
+    "pdfjs-dist": "^6.5.438",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
     "react-router-dom": "^7.13.0",
     "react-virtualized-auto-sizer": "^2.0.3",
     "react-window": "^2.2.7",
     "sharp": "^0.34.5",
+    "tesseract.js": "^7.0.0",
     "xlsx": "^0.18.5"
   },
   "devDependencies": {

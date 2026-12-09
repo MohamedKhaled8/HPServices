@@ -21,6 +21,7 @@ import AdminStatisticsTab from './AdminStatisticsTab';
 import { resolveHeroBackgroundImages } from '../../utils/backgroundImages';
 
 const FinalReviewVideosTab = React.lazy(() => import('./videos/FinalReviewVideosTab'));
+const ExamsTab = React.lazy(() => import('./exams/ExamsTab'));
 
 interface AdminDashboardContentProps {
   dashboard: AdminDashboardContextType;
@@ -161,6 +162,12 @@ export const AdminDashboardContent: React.FC<AdminDashboardContentProps> = ({
       {activeTab === 'finalReviewVideos' && (
         <Suspense fallback={<div className="admin-content">جاري تحميل ملفات المراجعة النهائية...</div>}>
           <FinalReviewVideosTab showAlert={showAlert} />
+        </Suspense>
+      )}
+
+      {activeTab === 'exams' && (
+        <Suspense fallback={<div className="admin-content">جاري تحميل قسم الامتحانات...</div>}>
+          <ExamsTab showAlert={showAlert} showConfirm={showConfirm} />
         </Suspense>
       )}
 
