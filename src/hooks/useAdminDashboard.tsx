@@ -35,6 +35,7 @@ import { useAdminUsers } from './useAdminUsers';
 import { useRequestsStats } from './useRequestsStats';
 import { useHybridRequestsPagination } from './useHybridRequestsPagination';
 import { type RequestStatusFilter } from '../utils/requestsPaginationCore';
+import { collectMissingStudentIds } from '../utils/studentLookup';
 import { executeAutoFixPlaceholderOrders } from '../services/adminAutoFixService';
 
 interface UseAdminDashboardOptions {
@@ -331,6 +332,30 @@ export function useAdminDashboard({ onBack }: UseAdminDashboardOptions = {}) {
     };
   }, [isLoading, hybridRequests, restoreToolsUnlocked]);
 
+  // Fetch students for requests outside the loaded pages (e.g. database search results).
+  const unknownStudentIdsRef = useRef<Set<string>>(new Set());
+  const ensureStudentsLoaded = useCallback((studentIds: Array<string | undefined>) => {
+    const missingIds = collectMissingStudentIds(studentIds, studentsRef.current, [
+      studentIdsInFlightRef.current,
+      unknownStudentIdsRef.current
+    ]);
+    if (missingIds.length === 0) return;
+    missingIds.forEach((id) => studentIdsInFlightRef.current.add(id));
+    void getStudentsByIds(missingIds)
+      .then((fetched) => {
+        missingIds.forEach((id) => {
+          if (!fetched[id]) unknownStudentIdsRef.current.add(id);
+        });
+        if (Object.keys(fetched).length > 0) {
+          setStudents((current) => ({ ...current, ...fetched }));
+        }
+      })
+      .catch((err) => logger.warn('ensureStudentsLoaded:', err?.message || err))
+      .finally(() => {
+        missingIds.forEach((id) => studentIdsInFlightRef.current.delete(id));
+      });
+  }, []);
+
   // Auto-fix orders with placeholder names
   const runAutoFixPlaceholderOrders = useCallback(async (scopeServiceId?: string | null) => {
     if (!dataReadyRef.current) return;
@@ -481,6 +506,7 @@ export function useAdminDashboard({ onBack }: UseAdminDashboardOptions = {}) {
     students,
     setStudents,
     studentsRef,
+    ensureStudentsLoaded,
     latestServiceRequestsRef,
     dtCodes,
     epCodes,

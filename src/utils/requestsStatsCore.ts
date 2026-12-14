@@ -9,7 +9,12 @@ export interface RequestsStatsDoc {
   total: number;
   byService: Record<string, ServiceStatsCount>;
   updatedAt?: any;
+  /** Which "new request" rule the pending counts were recounted with. */
+  pendingRule?: number;
 }
+
+/** Bump when the rule for counting "new" requests changes, so stored counters get recounted once. */
+export const PENDING_RULE_VERSION = 2;
 
 let quotaExhaustedUntil: number = 0;
 

@@ -147,6 +147,7 @@ export const AdminDashboardContent: React.FC<AdminDashboardContentProps> = ({
           requestsStatsMap={dashboard.requestsStats?.serviceStatsMap}
           totalRequestsCount={dashboard.totalRequestsCount}
           syncCounters={dashboard.requestsStats?.syncCounters}
+          ensureStudentsLoaded={dashboard.ensureStudentsLoaded}
           isSyncingCounters={dashboard.requestsStats?.isSyncing}
         />
       )}

@@ -5,6 +5,7 @@ import {
   applyAtomicCounterDelta,
   isRequestStatusPending,
   isNewRequestStatus,
+  PROCESSED_REQUEST_STATUSES,
   shouldShowLoadMoreButton,
   formatPaginationBadge,
   matchesStatusAndDateFilter,
@@ -12,13 +13,32 @@ import {
 } from './requestsPaginationCore.ts';
 import type { ServiceRequest } from '../types/index.ts';
 
-test('isRequestStatusPending: identifies pending workflow statuses', () => {
+test('isRequestStatusPending: counts exactly what the "new" filter lists', () => {
   assert.equal(isRequestStatusPending('pending'), true);
-  assert.equal(isRequestStatusPending('submitted'), true);
   assert.equal(isRequestStatusPending('in_review'), true);
+  assert.equal(isRequestStatusPending(''), true);
+  assert.equal(isRequestStatusPending('submitted'), false);
+  assert.equal(isRequestStatusPending('receipt_sent'), false);
   assert.equal(isRequestStatusPending('completed'), false);
   assert.equal(isRequestStatusPending('rejected'), false);
-  assert.equal(isRequestStatusPending(undefined), false);
+  for (const status of ['', 'pending', 'new', 'in_review', 'submitted', 'receipt_sent', 'completed', 'rejected']) {
+    assert.equal(isRequestStatusPending(status), isNewRequestStatus(status), status);
+    // A recount subtracts the processed statuses, so they must be exactly the non-new ones.
+    assert.equal((PROCESSED_REQUEST_STATUSES as readonly string[]).includes(status), !isNewRequestStatus(status), status);
+  }
+});
+
+test('applyAtomicCounterDelta: moving a request through the workflow never leaves a phantom "new"', () => {
+  let counter = { total: 1, pending: 0 };
+  counter = applyAtomicCounterDelta(counter, 'create', { newStatus: 'pending' });
+  for (const [oldStatus, newStatus] of [['pending', 'submitted'], ['submitted', 'receipt_sent'], ['receipt_sent', 'completed']]) {
+    counter = applyAtomicCounterDelta(counter, 'status_change', { oldStatus, newStatus });
+  }
+  assert.deepEqual(counter, { total: 2, pending: 0 });
+
+  // Unknown previous status: no guess, the counter stays put.
+  counter = applyAtomicCounterDelta(counter, 'status_change', { oldStatus: undefined, newStatus: 'pending' });
+  assert.deepEqual(counter, { total: 2, pending: 0 });
 });
 
 test('shouldShowLoadMoreButton: stays visible when hasMore is true even if totalCount is 0 or null', () => {

@@ -19,8 +19,10 @@ import {
   getQuotaExhaustedUntil,
   setQuotaExhaustedCooldown,
   resetQuotaExhausted,
-  isQuotaError
+  isQuotaError,
+  PENDING_RULE_VERSION
 } from '../utils/requestsStatsCore';
+import { PROCESSED_REQUEST_STATUSES } from '../utils/requestsPaginationCore';
 
 export type { ServiceStatsCount, RequestsStatsDoc };
 export {
@@ -33,7 +35,9 @@ export {
 
 const STATS_DOC_PATH = ['metadata', 'requests_stats'] as const;
 const ALL_SERVICE_IDS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12'];
-const STORAGE_KEY = 'hp_requests_stats_v1';
+const STORAGE_KEY = 'hp_requests_stats_v2';
+const processedStatusFilter = () => where('status', 'in', [...PROCESSED_REQUEST_STATUSES]);
+let pendingRuleHealAttempted = false;
 
 export const getRequestsStatsDocRef = () => doc(db, STATS_DOC_PATH[0], STATS_DOC_PATH[1]);
 
@@ -91,13 +95,8 @@ export const fetchSingleServiceCount = async (serviceId: string): Promise<Servic
     if (snapCount !== null) {
       total = snapCount;
       if (total > 0 && !isQuotaExhausted()) {
-        const [compCount, rejCount] = await Promise.all([
-          safeGetCount(query(coll, where('status', '==', 'completed'))),
-          safeGetCount(query(coll, where('status', '==', 'rejected')))
-        ]);
-        const comp = compCount || 0;
-        const rej = rejCount || 0;
-        pending = Math.max(0, total - comp - rej);
+        const processed = await safeGetCount(query(coll, processedStatusFilter()));
+        pending = Math.max(0, total - (processed || 0));
       }
     }
   } catch (err) {
@@ -122,13 +121,10 @@ export const fetchSingleServiceCount = async (serviceId: string): Promise<Servic
     if (lCount > 0) {
       total += lCount;
       if (!isQuotaExhausted()) {
-        const [lCompCount, lRejCount] = await Promise.all([
-          safeGetCount(query(legacyColl, where('serviceId', '==', String(serviceId)), where('status', '==', 'completed'))),
-          safeGetCount(query(legacyColl, where('serviceId', '==', String(serviceId)), where('status', '==', 'rejected')))
-        ]);
-        const lComp = lCompCount || 0;
-        const lRej = lRejCount || 0;
-        pending += Math.max(0, lCount - lComp - lRej);
+        const lProcessed = await safeGetCount(
+          query(legacyColl, where('serviceId', '==', String(serviceId)), processedStatusFilter())
+        );
+        pending += Math.max(0, lCount - (lProcessed || 0));
       }
     }
   } catch (err) {
@@ -182,7 +178,8 @@ export const recountAllServicesFromFirestore = async (
   const result: RequestsStatsDoc = {
     total,
     byService,
-    updatedAt: Date.now()
+    updatedAt: Date.now(),
+    pendingRule: PENDING_RULE_VERSION
   };
 
   persistStatsToSession(result);
@@ -231,9 +228,14 @@ export const subscribeToRequestsStats = (
         const total = data.total ?? 0;
         const byService = data.byService ?? {};
         if (total > 0) {
-          const fresh = { total, byService, updatedAt: data.updatedAt };
+          const fresh = { total, byService, updatedAt: data.updatedAt, pendingRule: data.pendingRule };
           persistStatsToSession(fresh);
           onUpdate(fresh);
+          // Counters stored under an older "new" rule drifted; recount them once.
+          if (data.pendingRule !== PENDING_RULE_VERSION && !pendingRuleHealAttempted) {
+            pendingRuleHealAttempted = true;
+            triggerFallback();
+          }
           return;
         }
       }

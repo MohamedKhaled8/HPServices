@@ -11,14 +11,16 @@ export type RequestStatusFilter =
 
 export const NEW_REQUEST_STATUSES = ['pending', 'new', 'in_review'] as const;
 
-export const isRequestStatusPending = (status?: string): boolean => {
-  return status === 'pending' || status === 'submitted' || status === 'in_review';
-};
-
 export const isNewRequestStatus = (status?: string): boolean => {
   const s = String(status || '').trim();
   return s === '' || s === 'pending' || s === 'new' || s === 'in_review';
 };
+
+/** Every status that is not "new"; a recount takes these away from the total. */
+export const PROCESSED_REQUEST_STATUSES = ['submitted', 'receipt_sent', 'completed', 'rejected'] as const;
+
+/** The "جديدة" counter must count exactly what the "new" filter lists. */
+export const isRequestStatusPending = isNewRequestStatus;
 
 /**
  * Normalizes any createdAt representation (ISO string, Firestore Timestamp, Date, epoch ms)
@@ -201,7 +203,7 @@ export const applyAtomicCounterDelta = (
     if (isRequestStatusPending(payload.oldStatus)) {
       pending = Math.max(0, pending - 1);
     }
-  } else if (action === 'status_change') {
+  } else if (action === 'status_change' && payload.oldStatus !== undefined && payload.newStatus !== undefined) {
     const wasPending = isRequestStatusPending(payload.oldStatus);
     const isNowPending = isRequestStatusPending(payload.newStatus);
     if (wasPending && !isNowPending) {

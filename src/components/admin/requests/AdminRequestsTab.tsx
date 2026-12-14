@@ -23,6 +23,7 @@ import { loadStoredStats } from '../../../services/requestsStatsService';
 import {
   mergeAndDeduplicateRequests,
   sortRequestsByPriorityAndDate,
+  isNewRequestStatus,
   type RequestStatusFilter
 } from '../../../utils/requestsPaginationCore';
 import {
@@ -128,6 +129,7 @@ export interface AdminRequestsTabProps {
   totalRequestsCount?: number;
   syncCounters?: () => Promise<void>;
   isSyncingCounters?: boolean;
+  ensureStudentsLoaded?: (studentIds: Array<string | undefined>) => void;
 }
 
 export const AdminRequestsTab: React.FC<AdminRequestsTabProps> = ({
@@ -172,7 +174,8 @@ export const AdminRequestsTab: React.FC<AdminRequestsTabProps> = ({
   updateLocalRequest,
   deleteLocalRequest,
   requestsStatsMap,
-  totalRequestsCount
+  totalRequestsCount,
+  ensureStudentsLoaded
 }) => {
   // Local fallback filter state when rendered standalone
   const [localStatusFilter, setLocalStatusFilter] = useState<RequestStatusFilter>('all');
@@ -310,7 +313,7 @@ export const AdminRequestsTab: React.FC<AdminRequestsTabProps> = ({
       if (!sid) continue;
       if (!m[sid]) m[sid] = { pending: 0, total: 0 };
       m[sid].total += 1;
-      if (normalizeWorkflowStatus(r.status) === 'pending') m[sid].pending += 1;
+      if (isNewRequestStatus(r.status)) m[sid].pending += 1;
     }
     return requestsStatsMap || m;
   }, [requestsStatsMap, serviceRequests]);
@@ -377,6 +380,16 @@ export const AdminRequestsTab: React.FC<AdminRequestsTabProps> = ({
     dateTo,
     pageSize: 50
   });
+
+  // A request found by a database search may not be in the loaded pages, so its student
+  // (and their assigned files) has to be fetched for it.
+  useEffect(() => {
+    if (!ensureStudentsLoaded || !searchResults?.length) return;
+    ensureStudentsLoaded(searchResults.map((r) => r.studentId));
+  }, [searchResults, ensureStudentsLoaded]);
+
+  const findKnownRequest = (requestId: string): ServiceRequest | undefined =>
+    serviceRequests.find((r) => r.id === requestId) ?? searchResults?.find((r) => r.id === requestId);
 
   // Codes indexes & lookup
   const dtCodesIndex = useMemo(() => {
@@ -747,7 +760,7 @@ export const AdminRequestsTab: React.FC<AdminRequestsTabProps> = ({
   // Request actions & handlers
   const handleStatusChange = async (requestId: string, status: ServiceRequestWorkflowStatus, serviceId: string) => {
     try {
-      const request = serviceRequests.find(r => r.id === requestId);
+      const request = findKnownRequest(requestId);
       await updateServiceRequestStatus(requestId, status, serviceId, request?.status);
       updateLocalRequest?.(requestId, { status });
       updateSearchCacheItem({ id: requestId, status, serviceId } as ServiceRequest);
@@ -1151,7 +1164,7 @@ export const AdminRequestsTab: React.FC<AdminRequestsTabProps> = ({
       return;
     }
     try {
-      const request = serviceRequests.find(r => r.id === requestId);
+      const request = findKnownRequest(requestId);
       await deleteServiceRequest(requestId, serviceId, request?.status);
       deleteLocalRequest?.(requestId);
       removeSearchCacheItem(requestId, serviceId);
@@ -1246,7 +1259,7 @@ export const AdminRequestsTab: React.FC<AdminRequestsTabProps> = ({
 
       try {
         if (req.id && req.serviceId) {
-          await deleteServiceRequest(req.id, req.serviceId);
+          await deleteServiceRequest(req.id, req.serviceId, req.status);
           successCount++;
         }
       } catch (err) {

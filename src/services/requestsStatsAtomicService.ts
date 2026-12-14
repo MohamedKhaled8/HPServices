@@ -4,80 +4,70 @@ import {
   serverTimestamp
 } from 'firebase/firestore';
 import { getRequestsStatsDocRef } from './requestsStatsService';
+import { applyAtomicCounterDelta } from '../utils/requestsPaginationCore';
 import { logger } from '../utils/logger';
 
+type CounterAction = Parameters<typeof applyAtomicCounterDelta>[1];
+
 /**
- * Atomically increments counters when a new request is submitted.
+ * Writes the counter change `applyAtomicCounterDelta` gives for one request,
+ * so the "جديدة" counter follows the same rule as the "new" filter.
  */
+const writeCounterDelta = async (
+  serviceId: string,
+  action: CounterAction,
+  payload: { oldStatus?: string; newStatus?: string }
+): Promise<void> => {
+  // Start high enough that clamping at zero never hides a decrement.
+  const base = { total: 1, pending: 1 };
+  const next = applyAtomicCounterDelta(base, action, payload);
+  const totalDelta = next.total - base.total;
+  const pendingDelta = next.pending - base.pending;
+  if (totalDelta === 0 && pendingDelta === 0) return;
+
+  const update: Record<string, unknown> = { updatedAt: serverTimestamp() };
+  if (totalDelta !== 0) {
+    update.total = increment(totalDelta);
+    update[`byService.${serviceId}.total`] = increment(totalDelta);
+  }
+  if (pendingDelta !== 0) {
+    update[`byService.${serviceId}.pending`] = increment(pendingDelta);
+  }
+  await setDoc(getRequestsStatsDocRef(), update, { merge: true });
+};
+
+/** Atomically increments counters when a new request is submitted. */
 export const atomicIncrementNewRequest = async (
   serviceId: string,
   status: string = 'pending'
 ): Promise<void> => {
   try {
-    const isPending = status === 'pending' || status === 'submitted' || status === 'in_review';
-    const payload: Record<string, any> = {
-      total: increment(1),
-      [`byService.${serviceId}.total`]: increment(1),
-      updatedAt: serverTimestamp()
-    };
-    if (isPending) {
-      payload[`byService.${serviceId}.pending`] = increment(1);
-    }
-    await setDoc(getRequestsStatsDocRef(), payload, { merge: true });
+    await writeCounterDelta(serviceId, 'create', { newStatus: status });
   } catch (error) {
     logger.warn('atomicIncrementNewRequest notice:', error);
   }
 };
 
-/**
- * Atomically updates counters when a request status changes.
- */
+/** Atomically updates counters when a request status changes. Skipped when the old status is unknown. */
 export const atomicUpdateStatusCount = async (
   serviceId: string,
   oldStatus?: string,
   newStatus?: string
 ): Promise<void> => {
-  if (!oldStatus || !newStatus || oldStatus === newStatus) return;
   try {
-    const wasPending = oldStatus === 'pending' || oldStatus === 'submitted' || oldStatus === 'in_review';
-    const isNowPending = newStatus === 'pending' || newStatus === 'submitted' || newStatus === 'in_review';
-
-    if (wasPending === isNowPending) return;
-
-    const payload: Record<string, any> = {
-      updatedAt: serverTimestamp()
-    };
-
-    if (wasPending && !isNowPending) {
-      payload[`byService.${serviceId}.pending`] = increment(-1);
-    } else if (!wasPending && isNowPending) {
-      payload[`byService.${serviceId}.pending`] = increment(1);
-    }
-
-    await setDoc(getRequestsStatsDocRef(), payload, { merge: true });
+    await writeCounterDelta(serviceId, 'status_change', { oldStatus, newStatus });
   } catch (error) {
     logger.warn('atomicUpdateStatusCount notice:', error);
   }
 };
 
-/**
- * Atomically decrements counters when a request is deleted.
- */
+/** Atomically decrements counters when a request is deleted. */
 export const atomicDecrementRequest = async (
   serviceId: string,
   status: string = 'pending'
 ): Promise<void> => {
   try {
-    const isPending = status === 'pending' || status === 'submitted' || status === 'in_review';
-    const payload: Record<string, any> = {
-      total: increment(-1),
-      [`byService.${serviceId}.total`]: increment(-1),
-      updatedAt: serverTimestamp()
-    };
-    if (isPending) {
-      payload[`byService.${serviceId}.pending`] = increment(-1);
-    }
-    await setDoc(getRequestsStatsDocRef(), payload, { merge: true });
+    await writeCounterDelta(serviceId, 'delete', { oldStatus: status });
   } catch (error) {
     logger.warn('atomicDecrementRequest notice:', error);
   }
