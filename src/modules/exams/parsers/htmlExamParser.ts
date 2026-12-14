@@ -1,5 +1,6 @@
 import type { ExamChoice, ExamParseResult, ExamQuestion } from '../domain/types.ts';
 import { parseQuestionsFromText } from './questionHeuristics.ts';
+import { extractScriptQuestions } from './scriptQuestions.ts';
 
 function makeId(prefix: string, idx: number): string {
   return `${prefix}_${Date.now().toString(36)}_${idx}_${Math.random().toString(36).slice(2, 6)}`;
@@ -104,9 +105,11 @@ export async function parseHtmlExam(file: File): Promise<ExamParseResult> {
   const html = await file.text();
   const parser = new DOMParser();
   const doc = parser.parseFromString(html, 'text/html');
+  const scripts = Array.from(doc.querySelectorAll('script'), (el) => el.textContent || '');
   stripNonContentNodes(doc);
 
-  const structured = extractStructuredHtmlQuestions(doc);
+  const fromScript = extractScriptQuestions(scripts);
+  const structured = fromScript.length > 0 ? fromScript : extractStructuredHtmlQuestions(doc);
   if (structured.length > 0) {
     const reviewCount = structured.filter((q) => q.needsReview).length;
     return {
