@@ -814,7 +814,7 @@ export const AdminRequestsTab: React.FC<AdminRequestsTabProps> = ({
 
       // Digital Transformation automation
       if (String(serviceId) === '7' && status === 'completed') {
-        const reqItem = serviceRequests.find(r => r.id === requestId);
+        const reqItem = request;
         if (reqItem) {
           let studentData = students[reqItem.studentId];
           if (!studentData) {
@@ -986,7 +986,7 @@ export const AdminRequestsTab: React.FC<AdminRequestsTabProps> = ({
 
       // Electronic Payment automation
       if (String(serviceId) === '4' && status === 'completed') {
-        const reqItem = serviceRequests.find(r => r.id === requestId);
+        const reqItem = request;
         if (reqItem) {
           let studentData = students[reqItem.studentId];
           if (!studentData) {

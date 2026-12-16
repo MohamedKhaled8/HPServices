@@ -8,7 +8,9 @@ import {
   getStudentsByIds,
   getAllServicesCountsSummary,
   subscribeToServiceRequestsPageLimited,
-  deleteElectronicPaymentCode
+  deleteElectronicPaymentCode,
+  subscribeToDigitalTransformationCodes,
+  subscribeToElectronicPaymentCodes
 } from '../services/firebaseService';
 import { ServiceRequest, StudentData } from '../types';
 import { logger } from '../utils/logger';
@@ -63,10 +65,17 @@ export function useAdminDashboard({ onBack }: UseAdminDashboardOptions = {}) {
   }, [students]);
 
   const [activeTab, setActiveTab] = useState<AdminTabId>('requests');
-  const [dtCodes] = useState<any[]>([]);
+  const [dtCodes, setDtCodes] = useState<any[]>([]);
   const [epCodes, setEpCodes] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [selectedServiceId, setSelectedServiceId] = useState<string | null>(null);
+  // The requests table shows each student's code, so load the codes while a service that has
+  // them is open (fees = 4, digital transformation = 7). Other services read nothing.
+  const codesServiceId = !isLoading && activeTab === 'requests' ? selectedServiceId : null;
+  useEffect(() => {
+    if (codesServiceId === '4') return subscribeToElectronicPaymentCodes(setEpCodes);
+    if (codesServiceId === '7') return subscribeToDigitalTransformationCodes(setDtCodes);
+  }, [codesServiceId]);
   const [requestStatusFilter, setRequestStatusFilter] = useState<RequestStatusFilter>('all');
   const [requestDateFrom, setRequestDateFrom] = useState<string>('');
   const [requestDateTo, setRequestDateTo] = useState<string>('');

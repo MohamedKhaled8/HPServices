@@ -718,6 +718,9 @@ export const AdminRequestsTable: React.FC<AdminRequestsTableProps> = ({
                                   e.stopPropagation();
                                   if (!rid) return;
                                   if (isOn && key !== 'pending') {
+                                    // A second click on the active stage resets it; ask first so a
+                                    // double click does not silently undo a completed request.
+                                    if (!window.confirm(`الطلب مسجّل "${title}" بالفعل. هل تريد إرجاعه إلى "قيد الانتظار"؟`)) return;
                                     handleStatusChange(rid, 'pending', sid);
                                   } else if (!isOn) {
                                     handleStatusChange(rid, key, sid);
