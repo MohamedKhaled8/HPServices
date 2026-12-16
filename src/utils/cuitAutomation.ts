@@ -129,15 +129,18 @@ export function applyOnCuit(
   });
 }
 
-/** The payment code, or '' while the center has not opened the request for payment yet. */
-export function fetchCuitPaymentCode(requestId: string, record: CuitRecord): Promise<string> {
+/** `code` is '' while the center has not opened the request for payment yet; `siteStatus` is the site's own wording. */
+export function fetchCuitPaymentCode(
+  requestId: string,
+  record: CuitRecord
+): Promise<{ code: string; siteStatus: string }> {
   return once(requestId, async () => {
-    if (record.fawryCode) return record.fawryCode;
-    const { paymentCode } = await callStep<{ paymentCode: string }>('payment', requestId, {
+    if (record.fawryCode) return { code: record.fawryCode, siteStatus: '' };
+    const { paymentCode, siteStatus } = await callStep<{ paymentCode: string; siteStatus: string }>('payment', requestId, {
       email: record.cuitEmail,
       accessCode: record.cuitAccessCode
     });
     if (paymentCode) await saveDigitalTransformationCode({ requestId, fawryCode: paymentCode });
-    return paymentCode;
+    return { code: paymentCode, siteStatus };
   });
 }

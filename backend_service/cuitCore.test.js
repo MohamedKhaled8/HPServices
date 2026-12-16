@@ -34,10 +34,11 @@ test('picks the earliest appointment, and the second day after the first', () =>
 test('applicant data is cleaned and missing data is reported', () => {
     const ok = c.prepareApplicant({
         fullNameEnglish: 'Test  Student Name Four Five', nationalID: '29802151234567',
-        phone: '+20 1012345678', address: 'شارع 1', governorate: 'المنوفية'
+        phone: '+20 1012345678', address: ' 12/أ - شارع الجيش، شبين. ', governorate: 'المنوفية'
     });
     assert.deepEqual(ok.errors, []);
     assert.equal(ok.applicant.name, 'Test Student Name Four');
+    assert.equal(ok.applicant.address, '12 أ شارع الجيش شبين');
     assert.equal(ok.applicant.phone, '01012345678');
     assert.equal(c.prepareApplicant({}).errors.length, 5);
 });

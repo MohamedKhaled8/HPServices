@@ -129,28 +129,18 @@ async function siteErrors(page) {
     const texts = await page
         .locator('.alert-danger:visible, .invalid-feedback:visible, .text-danger:visible, .swal2-popup:visible')
         .allInnerTexts();
-    return [...new Set(texts.map((t) => t.replace(/\s+/g, ' ').trim()).filter((t) => t.length > 3))].join(' — ').slice(0, 300);
+    return [...new Set(texts.map((t) => t.replace(/\s+/g, ' ').trim()).filter((t) => t.length > 3 && !t.includes('الاحتفاظ بكود الدخول')))].join(' — ').slice(0, 300);
 }
 
-/** Selects `wanted` in whichever dropdown offers it. Dependent dropdowns load late, so it waits. */
-async function chooseOption(page, wanted, label, { exact = false } = {}) {
+/** Selects an option by its visible text. */
+async function chooseOption(page, selector, wanted, label) {
     const target = core.normalizeArabic(wanted);
-    const until = Date.now() + 20000;
-    while (Date.now() < until) {
-        for (const select of await page.locator('select').all()) {
-            const options = await select
-                .locator('option')
-                .evaluateAll((els) => els.map((o) => ({ value: o.value, text: o.textContent || '' })));
-            const texts = options.map((o) => ({ value: o.value, text: core.normalizeArabic(o.text) })).filter((o) => o.value);
-            const hit = texts.find((o) => o.text === target) || (exact ? null : texts.find((o) => o.text.includes(target)));
-            if (!hit) continue;
-            // force: the site hides some native selects behind a styled widget.
-            await select.selectOption(hit.value, { force: true });
-            return;
-        }
-        await sleep(500);
-    }
-    throw new CuitError(`لم أجد اختيار "${label}" (${wanted}) في موقع التحول الرقمي.`);
+    const options = await page
+        .locator(`${selector} option`)
+        .evaluateAll((els) => els.map((o) => ({ value: o.value, text: o.textContent || '' })));
+    const hit = options.find((o) => o.value && core.normalizeArabic(o.text) === target);
+    if (!hit) throw new CuitError(`لم أجد اختيار "${label}" (${wanted}) في موقع التحول الرقمي.`);
+    await page.selectOption(selector, hit.value);
 }
 
 // ---------- steps ----------
@@ -164,8 +154,8 @@ async function fillRegistration(page, applicant) {
     await page.fill('#birth_date', applicant.birthDate);
     await page.selectOption('#gov_id', applicant.govId, { force: true });
     await page.check('#IsTeachingMember');
-    await page.click('#orgDropdown');
-    await page.click(`.dropdown-item[data-value="${SADAT_UNIVERSITY_ID}"]`);
+    // The menu moves while it opens, so a mouse click can miss; the site only listens for the item's click event.
+    await page.locator(`#org-select-group .dropdown-item[data-value="${SADAT_UNIVERSITY_ID}"]`).dispatchEvent('click');
     if ((await page.inputValue('#selectedOrg')) !== SADAT_UNIVERSITY_ID) {
         throw new CuitError('لم يتم اختيار جامعة مدينة السادات في نموذج التسجيل.');
     }
@@ -180,13 +170,16 @@ async function register(data) {
         await open(page, '/applicant/verify');
         await page.fill('#email', data.email);
         await submit(page, page.locator('form[action*="/applicant/verify/send"] button[type="submit"]'));
-        if (!(await page.locator('#code').count())) {
-            throw new CuitError(`الموقع لم يرسل رمز التحقق: ${(await siteErrors(page)) || 'بدون سبب'}`);
-        }
-        await page.fill('#code', await mailbox.waitForCode());
-        await submit(page, page.locator('button:has-text("تحقق من الرمز")').first());
+        // A retry with an email that was already verified goes straight to the data form, with no code.
         if (!(await page.locator('#applicantForm').count())) {
-            throw new CuitError(`الموقع لم يقبل رمز التحقق: ${(await siteErrors(page)) || 'بدون سبب'}`);
+            if (!(await page.locator('#code').count())) {
+                throw new CuitError(`الموقع لم يرسل رمز التحقق: ${(await siteErrors(page)) || 'بدون سبب'}`);
+            }
+            await page.fill('#code', await mailbox.waitForCode());
+            await submit(page, page.locator('button:has-text("تحقق من الرمز")').first());
+            if (!(await page.locator('#applicantForm').count())) {
+                throw new CuitError(`الموقع لم يقبل رمز التحقق: ${(await siteErrors(page)) || 'بدون سبب'}`);
+            }
         }
 
         const accessCode = (await page.inputValue('#access_code')).trim();
@@ -224,39 +217,49 @@ async function addRequest(page, examLanguage) {
     await submit(page, agree);
     await snapshot(page, 'request-form');
 
-    await chooseOption(page, CENTER_NAME, 'المركز');
-    await chooseOption(page, 'منح', 'الغرض من الطلب', { exact: true });
-    await chooseOption(page, 'اختبار فقط', 'نوع الخدمة', { exact: true });
-    await chooseOption(page, core.examLanguageLabel(examLanguage), 'اللغة', { exact: true });
-    await chooseOption(page, String(core.CUIT_EXAMS.length), 'عدد الاختبارات', { exact: true });
-    await chooseOption(page, 'أول مرة', 'الحالة');
+    await chooseOption(page, '#cen_id', CENTER_NAME, 'المركز');
+    await chooseOption(page, '#test_status_id', 'منح', 'الغرض من الشهادة');
+    await chooseOption(page, '#test_type_id', 'اختبار فقط', 'نوع الخدمة');
+    await chooseOption(page, '#language', core.examLanguageLabel(examLanguage), 'اللغة');
+    await chooseOption(page, '#test_num_id', String(core.CUIT_EXAMS.length), 'عدد الاختبارات');
+    // The site ticks and locks the mandatory exams itself, so only the electives are left to tick.
     for (const exam of core.CUIT_EXAMS) {
-        const label = page.locator('label').filter({ hasText: exam }).first();
-        await label.waitFor().catch(() => {
-            throw new CuitError(`لم أجد اختبار "${exam}" في موقع التحول الرقمي.`);
-        });
-        const id = await label.getAttribute('for');
-        const box = id ? page.locator(`[id="${id}"]`) : label.locator('input[type="checkbox"]');
-        await box.check({ force: true });
+        const id = await page.locator('label[for^="module_"]').filter({ hasText: exam }).first().getAttribute('for').catch(() => null);
+        if (!id) throw new CuitError(`لم أجد اختبار "${exam}" في موقع التحول الرقمي.`);
+        const box = page.locator(`#${id}`);
+        if (!(await box.isChecked())) await box.check();
+    }
+    const ticked = await page.locator('input[id^="module_"]:checked').count();
+    if (ticked !== core.CUIT_EXAMS.length || !(await page.isChecked('#first_time_radio'))) {
+        throw new CuitError(`اختيارات الطلب لم تكتمل (${ticked} اختبارات)، فلم أحفظه.`);
     }
     await snapshot(page, 'request-filled');
-    await submit(page, page.locator('button:visible, input[type="submit"]:visible').filter({ hasText: /^\s*حفظ\s*$/ }).first());
+    await submit(page, page.locator('#request-form button[type="submit"]'));
     await snapshot(page, 'after-request');
 }
 
+/** Picks the earliest dates. The site either pairs day two with day one by itself or offers a second dropdown. */
 async function pickAppointments(page) {
     const dates = [];
-    for (const select of await page.locator('select').all()) {
-        const options = await select
-            .locator('option')
-            .evaluateAll((els) => els.filter((o) => !o.disabled).map((o) => ({ value: o.value, text: o.textContent || '' })));
-        if (!/موعد/.test(await select.innerText()) && !options.some((o) => core.parseArabicDate(o.text))) continue;
+    for (const select of await page.locator('select[name="request_appointments[]"]').all()) {
+        const options = await select.locator('option').evaluateAll((els) =>
+            els
+                .filter((o) => !o.disabled && o.dataset.pairId !== '')
+                .map((o) => ({ value: o.value, text: o.textContent || '', pair: o.dataset.pairDate || '' }))
+        );
         const pick = core.earliestAppointment(options, dates[dates.length - 1] || '');
         if (!pick) throw new CuitError(`لا يوجد ميعاد متاح لليوم ${dates.length ? 'الثاني' : 'الأول'}.`);
-        await select.selectOption(pick.value, { force: true });
+        await select.selectOption(pick.value);
         dates.push(pick.date);
+        const pairDate = core.parseArabicDate(pick.pair);
+        if (pairDate) dates.push(pairDate);
     }
-    if (dates.length !== 2) throw new CuitError(`صفحة المواعيد عرضت ${dates.length} ميعاد بدل 2، فلم أحجز شيئًا.`);
+    const chosen = await page
+        .locator('[name="request_appointments[]"]')
+        .evaluateAll((els) => els.filter((e) => e.value).length);
+    if (dates.length !== 2 || chosen !== 2) {
+        throw new CuitError(`صفحة المواعيد عرضت ${dates.length} ميعاد بدل 2، فلم أحجز شيئًا.`);
+    }
     await snapshot(page, 'appointments');
     await submit(page, page.locator('button:visible').filter({ hasText: 'تأكيد وحفظ المواعيد' }).first());
     await snapshot(page, 'after-appointments');
@@ -274,9 +277,12 @@ async function book(data) {
             await addRequest(page, data.examLanguage);
         } else {
             // A request already exists, so never add a second one; only finish its appointments when they are missing.
-            const pending = page.locator('a[href*="request-appo"]').first();
+            if (!(await page.locator('table tbody a[href*="/applicant/request/"]').count())) {
+                throw new CuitError('صفحة "طلباتي" ظهرت بشكل غير متوقع، فلم أضف طلبًا.');
+            }
+            const pending = page.locator('table tbody a[href*="/request-appointments/"]').first();
             if (!(await pending.count())) return { appointments: [], alreadyBooked: true };
-            await submit(page, pending);
+            await page.goto(await pending.getAttribute('href'), { waitUntil: 'load' });
         }
         if (!page.url().includes('request-appo')) {
             throw new CuitError(`الموقع لم يفتح صفحة المواعيد: ${(await siteErrors(page)) || 'بدون سبب'}`);
@@ -289,8 +295,17 @@ async function book(data) {
 async function payment(data) {
     return withPage(async (page) => {
         await login(page, data);
+        const row = page.locator('table tbody tr').first();
+        if (!(await row.count())) throw new CuitError('لا يوجد طلب لهذا الطالب على موقع التحول الرقمي.');
+        // Columns end with: ..., request status, actions.
+        const siteStatus = (await row.locator('td').nth(-2).innerText()).replace(/\s+/g, ' ').trim();
+        const payLink = row.locator('a[href*="/applicant/confirm-request/"]').first();
+        if (await payLink.count()) {
+            await page.goto(await payLink.getAttribute('href'), { waitUntil: 'load' });
+            await snapshot(page, 'payment');
+        }
         const paymentCode = core.findPaymentCode(await page.locator('body').innerText());
-        return { paymentCode, ready: Boolean(paymentCode) };
+        return { paymentCode, siteStatus };
     });
 }
 

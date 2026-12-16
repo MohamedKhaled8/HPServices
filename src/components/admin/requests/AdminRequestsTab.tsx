@@ -133,6 +133,9 @@ export interface AdminRequestsTabProps {
   ensureStudentsLoaded?: (studentIds: Array<string | undefined>) => void;
 }
 
+/** Set to true to let "مكتمل" run the old eksc.usc.edu.eg automation again. */
+const USE_LEGACY_DT_AUTOMATION: boolean = false;
+
 export const AdminRequestsTab: React.FC<AdminRequestsTabProps> = ({
   serviceRequests,
   setServiceRequests,
@@ -761,7 +764,8 @@ export const AdminRequestsTab: React.FC<AdminRequestsTabProps> = ({
   // Request actions & handlers
   /**
    * Digital transformation on the new site, before the status changes.
-   * 'stop' keeps the status as it is; 'legacy' means the old automation handles this request.
+   * 'stop' keeps the status as it is; 'legacy' hands the request to the old eksc automation,
+   * which stays switched off because that site no longer accepts applications.
    */
   const runCuitBeforeStatus = async (
     request: ServiceRequest,
@@ -771,13 +775,21 @@ export const AdminRequestsTab: React.FC<AdminRequestsTabProps> = ({
     const record = await getCuitRecord(requestId);
 
     if (status === 'completed') {
-      if (!record?.cuitAccessCode) return 'legacy';
+      if (!record?.cuitAccessCode) {
+        if (USE_LEGACY_DT_AUTOMATION) return 'legacy';
+        const markOnly = window.confirm(
+          'الطالب ده لسه ما اتقدّملوش على موقع التحول الرقمي الجديد.\n\n' +
+            'للتقديم: اضغط "إلغاء"، وبعدها اضغط زرار "تم التقديم".\n' +
+            'لو خلّصت له بنفسك وعايز تسجّله "مكتمل" بس: اضغط "موافق".'
+        );
+        return markOnly ? 'done' : 'stop';
+      }
       setToastState({ message: 'جاري البحث عن كود الدفع…', type: 'loading', duration: 480000 });
-      const code = await fetchCuitPaymentCode(requestId, record);
+      const { code, siteStatus } = await fetchCuitPaymentCode(requestId, record);
       setToastState(
         code
           ? { message: `كود الدفع: ${code}`, type: 'success', duration: 7000 }
-          : { message: 'كود الدفع لسه ما ظهرش على الموقع. الطلب هيفضل زي ما هو، جرّب بعد موافقة المركز.', type: 'error', duration: 9000 }
+          : { message: `كود الدفع لسه ما ظهرش. حالة الطلب على الموقع: "${siteStatus}". الطلب هيفضل زي ما هو.`, type: 'error', duration: 9000 }
       );
       return code ? 'done' : 'stop';
     }

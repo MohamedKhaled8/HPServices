@@ -75,7 +75,8 @@ function prepareApplicant(data) {
         phone,
         ssn,
         birthDate: birthDateFromNationalId(ssn),
-        address: String(data.address || '').trim(),
+        // The site accepts letters and digits only.
+        address: String(data.address || '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim(),
         govId: governorateId(data.governorate)
     };
     const errors = [];
