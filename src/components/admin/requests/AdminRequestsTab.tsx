@@ -60,6 +60,7 @@ import {
   parseAutomationApiJsonResponse
 } from '../../../utils/automationApi';
 import { triggerWhatsAppNotification } from '../../../utils/whatsapp';
+import { applyOnCuit, fetchCuitPaymentCode, getCuitRecord } from '../../../utils/cuitAutomation';
 import type {
   ServiceRequest,
   ServiceRequestWorkflowStatus,
@@ -758,9 +759,56 @@ export const AdminRequestsTab: React.FC<AdminRequestsTabProps> = ({
   }, [gridApi.activeTableId, gridApi.selection, gridApi.clearSelection]);
 
   // Request actions & handlers
-  const handleStatusChange = async (requestId: string, status: ServiceRequestWorkflowStatus, serviceId: string) => {
+  /**
+   * Digital transformation on the new site, before the status changes.
+   * 'stop' keeps the status as it is; 'legacy' means the old automation handles this request.
+   */
+  const runCuitBeforeStatus = async (
+    request: ServiceRequest,
+    status: 'submitted' | 'completed'
+  ): Promise<'done' | 'stop' | 'legacy'> => {
+    const requestId = request.id || '';
+    const record = await getCuitRecord(requestId);
+
+    if (status === 'completed') {
+      if (!record?.cuitAccessCode) return 'legacy';
+      setToastState({ message: 'جاري البحث عن كود الدفع…', type: 'loading', duration: 480000 });
+      const code = await fetchCuitPaymentCode(requestId, record);
+      setToastState(
+        code
+          ? { message: `كود الدفع: ${code}`, type: 'success', duration: 7000 }
+          : { message: 'كود الدفع لسه ما ظهرش على الموقع. الطلب هيفضل زي ما هو، جرّب بعد موافقة المركز.', type: 'error', duration: 9000 }
+      );
+      return code ? 'done' : 'stop';
+    }
+
+    if (record?.cuitBookedAt) return 'done';
+    const student = students[request.studentId] ?? (await getStudentData(request.studentId));
+    const name = request.data?.full_name_arabic || student?.fullNameArabic || 'الطالب';
+    if (!window.confirm(`هيتم التقديم لـ "${name}" على موقع التحول الرقمي وحجز أقرب ميعادين والموافقة على شروط الموقع بالنيابة عنه. تكمّل؟`)) {
+      return 'stop';
+    }
+    const appointments = await applyOnCuit(request, student, message =>
+      setToastState({ message, type: 'loading', duration: 480000 })
+    );
+    setToastState({
+      message: `تم التقديم لـ ${name}${appointments.length ? ` — المواعيد: ${appointments.join(' و ')}` : ''}`,
+      type: 'success',
+      duration: 9000
+    });
+    return 'done';
+  };
+
+  /** Returns false when the status was left unchanged. */
+  const handleStatusChange = async (requestId: string, status: ServiceRequestWorkflowStatus, serviceId: string): Promise<boolean> => {
     try {
       const request = findKnownRequest(requestId);
+      let handledByCuit = false;
+      if (String(serviceId) === '7' && request && (status === 'submitted' || status === 'completed')) {
+        const outcome = await runCuitBeforeStatus(request, status);
+        if (outcome === 'stop') return false;
+        handledByCuit = outcome === 'done';
+      }
       await updateServiceRequestStatus(requestId, status, serviceId, request?.status);
       updateLocalRequest?.(requestId, { status });
       updateSearchCacheItem({ id: requestId, status, serviceId } as ServiceRequest);
@@ -813,7 +861,7 @@ export const AdminRequestsTab: React.FC<AdminRequestsTabProps> = ({
       });
 
       // Digital Transformation automation
-      if (String(serviceId) === '7' && status === 'completed') {
+      if (String(serviceId) === '7' && status === 'completed' && !handledByCuit) {
         const reqItem = request;
         if (reqItem) {
           let studentData = students[reqItem.studentId];
@@ -844,7 +892,7 @@ export const AdminRequestsTab: React.FC<AdminRequestsTabProps> = ({
             const API_BASE_URL = getAutomationApiBaseUrl();
             if (!API_BASE_URL) {
               setToastState({ message: automationApiMissingMessage(), type: 'error', duration: 12000 });
-              return;
+              return true;
             }
             const apiUrl = `${API_BASE_URL}/api/digital-transformation/register`;
             const ac = new AbortController();
@@ -1154,8 +1202,10 @@ export const AdminRequestsTab: React.FC<AdminRequestsTabProps> = ({
         }
       }
 
+      return true;
     } catch (error: any) {
-      setToastState({ message: error.message || 'حدث خطأ أثناء تحديث حالة الطلب', type: 'error' });
+      setToastState({ message: error.message || 'حدث خطأ أثناء تحديث حالة الطلب', type: 'error', duration: 9000 });
+      return false;
     }
   };
 
@@ -1206,8 +1256,8 @@ export const AdminRequestsTab: React.FC<AdminRequestsTabProps> = ({
 
       try {
         if (req.id && req.serviceId) {
-          await handleStatusChange(req.id, targetStatus, req.serviceId);
-          successCount++;
+          if (await handleStatusChange(req.id, targetStatus, req.serviceId)) successCount++;
+          else failCount++;
         }
       } catch (err) {
         logger.error('Bulk status update error for request:', req.id, err);
@@ -1770,6 +1820,11 @@ export const AdminRequestsTab: React.FC<AdminRequestsTabProps> = ({
                   );
                 })()}
               </h3>
+              {selectedServiceId === '7' && (
+                <a href="https://mail.tm" target="_blank" rel="noopener noreferrer" style={{ fontSize: '12px', color: '#64748b' }}>
+                  إيميلات التقديم من Mail.tm
+                </a>
+              )}
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                 <button
                   onClick={() => setSelectedServiceId(null)}
@@ -2157,6 +2212,14 @@ export const AdminRequestsTab: React.FC<AdminRequestsTabProps> = ({
                     return '-';
                   }
                 };
+                const cuitColumn = (id: string, label: string, pick: (code: any) => string | undefined) => ({
+                  id,
+                  label,
+                  getValue: (r: any) => pick((r.id && dtCodesIndex[String(r.id)]) || {}) || '-'
+                });
+                const colCuitEmail = cuitColumn('cuit_email', 'إيميل التقديم', c => c.cuitEmail);
+                const colCuitAccess = cuitColumn('cuit_access', 'كود الدخول', c => c.cuitAccessCode);
+                const colCuitDates = cuitColumn('cuit_dates', 'مواعيد الاختبار', c => c.cuitAppointments?.join(' / '));
                 const colEpOrderNumber = {
                   id: 'ep_order_number',
                   label: 'الرقم المرجعي',
@@ -2194,7 +2257,7 @@ export const AdminRequestsTab: React.FC<AdminRequestsTabProps> = ({
                     columns = [colName, colNameEn, colNationalId, colEmail, colWhatsapp, colServiceType, colAddress, colTotalPrice];
                     break;
                   case '7':
-                    columns = [colName, colNameEn, colNationalId, colEmail, colWhatsapp, colTransType, colExamLang, colTotalPrice, colDtFawryCode];
+                    columns = [colName, colNameEn, colNationalId, colEmail, colWhatsapp, colTransType, colExamLang, colTotalPrice, colDtFawryCode, colCuitEmail, colCuitAccess, colCuitDates];
                     break;
                   case '8':
                     columns = [colName, colWhatsapp, colAddress, colTrack];

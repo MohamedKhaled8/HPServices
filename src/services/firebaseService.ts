@@ -5509,6 +5509,14 @@ export const saveDigitalTransformationCode = async (data: any): Promise<void> =>
 };
 
 
+/** The saved digital transformation doc of one request (admin only), or null. */
+export const getDigitalTransformationCodeByRequest = async (requestId: string): Promise<any | null> => {
+  const snapshot = await getDocs(
+    query(collection(db, 'digitalTransformationCodes'), where('requestId', '==', requestId), limit(1))
+  );
+  return snapshot.empty ? null : snapshot.docs[0].data();
+};
+
 // Get Digital Transformation Codes
 export const getDigitalTransformationCodes = async (): Promise<any[]> => {
   try {

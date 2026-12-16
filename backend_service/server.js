@@ -7,6 +7,7 @@ require('dotenv').config();
 const automationCrypto = require('./automationCrypto');
 automationCrypto.initFromEnv();
 
+const { runCuitStep, isCuitStep, checkReachable, CuitError } = require('./cuitAutomation');
 const { selfHealingLocator, healingSelect, healingButton, healingInput } = require('./selfHealingSelector');
 
 const app = express();
@@ -580,6 +581,30 @@ app.post(
         res.status(500).json({ success: false, error: error.message, serverMeta: DT_SERVER_META_BASE });
     }
 });
+
+// التحول الرقمي على الموقع الجديد (cuit.scu.eg) — خطوة واحدة في كل طلب، والمسار القديم أعلاه كما هو.
+app.post(
+    '/api/digital-transformation/cuit',
+    automationCrypto.decryptAutomationBodyMiddleware,
+    requireAutomationAdmin,
+    async (req, res) => {
+        const { step, requestId, ...data } = req.body || {};
+        if (!isCuitStep(step)) return res.status(400).json({ success: false, error: 'خطوة غير معروفة.' });
+        console.log(`[CUIT] ${step} start | request=${requestId}`);
+        try {
+            const result = await runCuitStep(step, data);
+            console.log(`[CUIT] ${step} done | request=${requestId}`);
+            return res.json({ success: true, data: result });
+        } catch (error) {
+            console.error(`[CUIT] ${step} failed | request=${requestId} |`, error.message);
+            const known = error instanceof CuitError;
+            return res.status(known ? 422 : 500).json({
+                success: false,
+                error: known ? error.message : 'حصل خطأ غير متوقع أثناء التقديم على موقع التحول الرقمي.'
+            });
+        }
+    }
+);
 
 // =====================================================
 // NEW: Electronic Payment Automation (USC Payment Portal)
@@ -2123,6 +2148,10 @@ async function runElectronicPaymentAutomation(data) {
         throw error;
     }
 }
+
+app.get('/api/digital-transformation/cuit-health', async (req, res) => {
+    res.json(await checkReachable());
+});
 
 app.get('/api/automation-health', (req, res) => {
     const enc = automationCrypto.isEnabled();

@@ -67,7 +67,7 @@ export interface AdminRequestsTableProps {
   setSpreadsheetDropdownColumn: React.Dispatch<React.SetStateAction<number | null>>;
   setCellContextMenu: React.Dispatch<React.SetStateAction<{ open: boolean; x: number; y: number; row?: number; col?: number }>>;
   copyRequestsColumn: (columnName: string, filteredRequests: any[], getValue: (req: any) => string) => void;
-  handleStatusChange: (requestId: string, status: ServiceRequestWorkflowStatus, serviceId: string) => Promise<void>;
+  handleStatusChange: (requestId: string, status: ServiceRequestWorkflowStatus, serviceId: string) => Promise<boolean>;
   viewDocuments: (request: ServiceRequest) => void;
   handleDownloadAll: (request: ServiceRequest) => Promise<void>;
   handleDeleteRequest: (requestId: string, serviceId: string) => Promise<void>;
@@ -453,6 +453,7 @@ export const AdminRequestsTable: React.FC<AdminRequestsTableProps> = ({
                 ) : '-';
               })();
 
+              const cuitRecord = (request.id && dtCodesIndex[String(request.id)]) || {};
               let rowValues: any[] = [];
               switch (selectedServiceId) {
                 case '2': rowValues = [colNameVal, colWhatsappVal, colDiplomaTypeVal]; break;
@@ -460,7 +461,7 @@ export const AdminRequestsTable: React.FC<AdminRequestsTableProps> = ({
                 case '4': rowValues = [colNameVal, colNationalIdVal, colWhatsappVal, colDiplomaTypeVal, colDiplomaYearVal, colTrackVal, colEpOrderNumberVal]; break;
                 case '5': rowValues = [colNameVal, colWhatsappVal, colTrackVal, colTotalPriceVal, colSpecializationVal]; break;
                 case '6': rowValues = [colNameVal, colNameEnVal, colNationalIdVal, colEmailVal, colWhatsappVal, colServiceTypeVal, colAddressVal, colTotalPriceVal]; break;
-                case '7': rowValues = [colNameVal, colNameEnVal, colNationalIdVal, colEmailVal, colWhatsappVal, colTransTypeVal, colExamLangVal, colTotalPriceVal, colDtFawryCodeVal]; break;
+                case '7': rowValues = [colNameVal, colNameEnVal, colNationalIdVal, colEmailVal, colWhatsappVal, colTransTypeVal, colExamLangVal, colTotalPriceVal, colDtFawryCodeVal, cuitRecord.cuitEmail || '-', cuitRecord.cuitAccessCode || '-', cuitRecord.cuitAppointments?.join(' / ') || '-']; break;
                 case '8': rowValues = [colNameVal, colWhatsappVal, colAddressVal, colTrackVal]; break;
                 case '9': rowValues = [colStudentNamesVal, colLeaderWhatsappVal, colTrackVal, colProjectTitleVal, colGroupLinkVal]; break;
                 case '10': rowValues = [colNameVal, colWhatsappVal, colDiplomaYearVal, colTrackVal, colDiplomaTypeVal, colTotalPriceVal]; break;
