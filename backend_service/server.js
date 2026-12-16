@@ -647,7 +647,7 @@ app.post(
                 nationalID: nationalID,
                 mobile: phone,
                 orderNumber,
-                serviceType: result.serviceType || 'دبلوم (2025-2026)',
+                serviceType: result.serviceType || 'دبلوم (2026-2027)',
                 entity: result.entity || 'كلية التربية (دراسات عليا)',
                 status: result.status || 'NEW',
                 rawText: result.rawText || ''
@@ -1961,7 +1961,7 @@ async function runElectronicPaymentAutomation(data) {
         await facultySelect.dispatchEvent('change').catch(() => { });
 
         // -------- الخطوة 2b: اختيار الخدمة (دبلوم) فور تحميل الخيارات --------
-        console.log('📘 [EP] Step 2b: Selecting service (دبلوم (2025-2026))...');
+        console.log('📘 [EP] Step 2b: Selecting service (دبلوم (2026-2027))...');
         const serviceSelect = page.locator('select#service, select[name="service"], select[data-service-select]').first();
         await serviceSelect.waitFor({ state: 'visible', timeout: 15000 });
 
@@ -1973,9 +1973,9 @@ async function runElectronicPaymentAutomation(data) {
 
         let selectedService = false;
         try {
-            await serviceSelect.selectOption('2');
+            await serviceSelect.selectOption('277');
             selectedService = true;
-            console.log('[EP] ✅ Selected service by value="2"');
+            console.log('[EP] ✅ Selected service by value="277"');
         } catch {
             const sOptions = await serviceSelect.locator('option').all();
             for (const opt of sOptions) {
@@ -2050,7 +2050,7 @@ async function runElectronicPaymentAutomation(data) {
                     orderNumber: existingReceipt.referenceNumber,
                     referenceNumber: existingReceipt.referenceNumber,
                     entity: 'كلية التربية (دراسات عليا)',
-                    serviceType: 'دبلوم (2025-2026)',
+                    serviceType: 'دبلوم (2026-2027)',
                     email: data.email,
                     nationalID: data.nationalID,
                     name: data.fullNameArabic,
@@ -2071,7 +2071,7 @@ async function runElectronicPaymentAutomation(data) {
                 orderNumber: modalRef,
                 referenceNumber: modalRef,
                 entity: 'كلية التربية (دراسات عليا)',
-                serviceType: 'دبلوم (2025-2026)',
+                serviceType: 'دبلوم (2026-2027)',
                 email: data.email,
                 nationalID: data.nationalID,
                 name: data.fullNameArabic,
@@ -2109,7 +2109,7 @@ async function runElectronicPaymentAutomation(data) {
             orderNumber: referenceNumber,
             referenceNumber: referenceNumber,
             entity: 'كلية التربية (دراسات عليا)',
-            serviceType: 'دبلوم (2025-2026)',
+            serviceType: 'دبلوم (2026-2027)',
             email: data.email,
             nationalID: data.nationalID,
             name: data.fullNameArabic,

@@ -1118,7 +1118,7 @@ export const AdminRequestsTab: React.FC<AdminRequestsTabProps> = ({
                     nationalID: String(ep.nationalID || ''),
                     mobile: String(ep.mobile || ''),
                     entity: String(ep.entity || 'كلية التربية'),
-                    serviceType: String(ep.serviceType || 'دبلوم (2025 - 2026)'),
+                    serviceType: String(ep.serviceType || 'دبلوم (2026-2027)'),
                     orderNumber,
                     referenceNumber: orderNumber,
                     status: String(ep.status || 'NEW'),
