@@ -54,3 +54,30 @@ test('payment code is read only when the page labels it', () => {
     assert.equal(c.findPaymentCode('الرقم القومي: 29802151234567 الهاتف: 01012345678'), '');
     assert.equal(c.findPaymentCode('سيتم فتح الطلب للدفع بعد تاكيد الحجز'), '');
 });
+
+test('a first application asks for all seven exams, a retake for its own modules', () => {
+    assert.deepEqual(c.requestModules(undefined), { retake: false, modules: c.CUIT_EXAMS, errors: [] });
+    assert.deepEqual(c.requestModules(['Excel', 'Word Processing']), {
+        retake: true,
+        modules: ['Word Processing', 'Excel'],
+        errors: []
+    });
+    assert.equal(c.requestModules([]).errors.length, 1);
+    assert.equal(c.requestModules(['Excel', 'Digital Marketing']).errors.length, 1);
+});
+
+test('reads the request id from the site links', () => {
+    assert.equal(c.siteRequestIdFrom('https://cuit.scu.eg/request-appointments/15381'), '15381');
+    assert.equal(c.siteRequestIdFrom('https://cuit.scu.eg/applicant/request/15381/edit'), '15381');
+    assert.equal(c.siteRequestIdFrom('https://cuit.scu.eg/applicant/requests'), '');
+});
+
+test('never adds a second request when one can be finished or already exists', () => {
+    const booked = { id: '1', type: 'اختبار فقط', canBook: false };
+    const openRetake = { id: '2', type: 'اعاده اختبار', canBook: true };
+    assert.deepEqual(c.planNewRequest([], false), { add: true });
+    assert.deepEqual(c.planNewRequest([booked], true), { add: true });
+    assert.deepEqual(c.planNewRequest([booked, openRetake], true), { resumeId: '2' });
+    assert.deepEqual(c.planNewRequest([{ ...booked, canBook: true }], false), { resumeId: '1' });
+    assert.ok(c.planNewRequest([booked], false).error);
+});

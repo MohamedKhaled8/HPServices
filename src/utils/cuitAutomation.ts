@@ -1,8 +1,10 @@
 import type { ServiceRequest, StudentData } from '../types';
 import {
   getDigitalTransformationCodeByRequest,
+  getDigitalTransformationCodesByStudent,
   saveDigitalTransformationCode
 } from '../services/firebaseService';
+import { cuitRequestSpec, reusableCuitAccount } from '../modules/digitalTransformation/domain/cuitApplication';
 import {
   automationApiMissingMessage,
   getAutomationApiBaseUrl,
@@ -16,6 +18,8 @@ export interface CuitRecord {
   cuitEmail?: string;
   cuitMailPassword?: string;
   cuitAccessCode?: string;
+  /** The request's own id on the site; one account can hold several requests (e.g. a module retake). */
+  cuitRequestId?: string;
   cuitAppointments?: string[];
   cuitBookedAt?: string;
   fawryCode?: string;
@@ -67,8 +71,9 @@ export const getCuitRecord = (requestId: string): Promise<CuitRecord | null> =>
   getDigitalTransformationCodeByRequest(requestId);
 
 /**
- * Registers the student and books the exam dates. Every result is saved before the next step starts,
- * so running it again after a failure continues with the same mailbox and account.
+ * Registers the student (or reuses the account from their earlier request), places the request and books
+ * the exam dates. Every result is saved before the next step starts, so running it again after a failure
+ * continues with the same mailbox, account and site request.
  */
 export function applyOnCuit(
   request: ServiceRequest,
@@ -104,7 +109,16 @@ export function applyOnCuit(
     };
 
     if (record.cuitBookedAt) return record.cuitAppointments || [];
-    if (!record.cuitEmail || !record.cuitMailPassword) {
+    const spec = cuitRequestSpec(rd);
+    if (!record.cuitAccessCode && request.studentId) {
+      const account = reusableCuitAccount(await getDigitalTransformationCodesByStudent(request.studentId), requestId);
+      if (account) {
+        onProgress('الطالب عنده حساب على موقع التحول الرقمي، هندخل بيه…');
+        await save(account);
+      }
+    }
+    // A reused account may have no mailbox password; it logs in with its access code and needs no mailbox.
+    if (!record.cuitAccessCode && (!record.cuitEmail || !record.cuitMailPassword)) {
       onProgress('جاري إنشاء إيميل للطالب…');
       const box = await callStep<{ email: string; mailPassword: string }>('mailbox', requestId);
       await save({ cuitEmail: box.email, cuitMailPassword: box.mailPassword });
@@ -118,11 +132,17 @@ export function applyOnCuit(
       });
       await save({ cuitAccessCode: accessCode });
     }
-    onProgress('جاري اختيار الاختبارات وحجز المواعيد…');
+    const login = { email: record.cuitEmail, accessCode: record.cuitAccessCode };
+    if (!record.cuitRequestId) {
+      onProgress(spec.retakeModules ? 'جاري تقديم طلب إعادة المواد…' : 'جاري اختيار الاختبارات وتقديم الطلب…');
+      const { siteRequestId } = await callStep<{ siteRequestId: string }>('request', requestId, { ...login, ...spec });
+      await save({ cuitRequestId: siteRequestId });
+    }
+    onProgress('جاري حجز المواعيد…');
     const { appointments } = await callStep<{ appointments: string[] }>('book', requestId, {
-      email: record.cuitEmail,
-      accessCode: record.cuitAccessCode,
-      examLanguage: rd.exam_language || rd.selectedExamLanguage || ''
+      ...login,
+      ...spec,
+      siteRequestId: record.cuitRequestId
     });
     await save({ cuitAppointments: appointments, cuitBookedAt: new Date().toISOString() });
     return appointments;
@@ -138,7 +158,8 @@ export function fetchCuitPaymentCode(
     if (record.fawryCode) return { code: record.fawryCode, siteStatus: '' };
     const { paymentCode, siteStatus } = await callStep<{ paymentCode: string; siteStatus: string }>('payment', requestId, {
       email: record.cuitEmail,
-      accessCode: record.cuitAccessCode
+      accessCode: record.cuitAccessCode,
+      siteRequestId: record.cuitRequestId
     });
     if (paymentCode) await saveDigitalTransformationCode({ requestId, fawryCode: paymentCode });
     return { code: paymentCode, siteStatus };

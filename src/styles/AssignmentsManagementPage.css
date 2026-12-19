@@ -247,7 +247,7 @@
   pointer-events: none;
 }
 
-.card-header {
+.folder-preview-card .card-header {
   position: relative;
   z-index: 2;
   display: flex;
@@ -257,7 +257,7 @@
   direction: ltr;
 }
 
-.card-title {
+.folder-preview-card .card-title {
   font-size: 9.5px;
   font-weight: 600;
   color: #ffffff;
@@ -268,7 +268,7 @@
   max-width: 90px;
 }
 
-.card-meta {
+.folder-preview-card .card-meta {
   font-size: 8px;
   font-weight: 500;
   color: rgba(255, 255, 255, 0.9);

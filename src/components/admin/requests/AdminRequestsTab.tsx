@@ -1,3 +1,4 @@
+import { retakeSummary, retakeColumns, RETAKE_REQUEST_KEYS } from '../../../modules/digitalTransformation/domain/retake';
 import React, { useState, useEffect, useMemo, useRef, useCallback, useDeferredValue } from 'react';
 import { createPortal } from 'react-dom';
 import { Search, X, Loader2 } from 'lucide-react';
@@ -799,7 +800,9 @@ export const AdminRequestsTab: React.FC<AdminRequestsTabProps> = ({
     if (record?.cuitBookedAt) return 'done';
     const student = students[request.studentId] ?? (await getStudentData(request.studentId));
     const name = request.data?.full_name_arabic || student?.fullNameArabic || 'الطالب';
-    if (!window.confirm(`هيتم التقديم لـ "${name}" على موقع التحول الرقمي وحجز أقرب ميعادين والموافقة على شروط الموقع بالنيابة عنه. تكمّل؟`)) {
+    const retake = retakeSummary(request.data);
+    const what = retake ? `طلب إعادة (${retake})` : 'طلب الـ7 اختبارات';
+    if (!window.confirm(`هيتم تقديم ${what} لـ "${name}" على موقع التحول الرقمي، وحجز أقرب ميعاد متاح، والموافقة على شروط الموقع بالنيابة عنه. تكمّل؟`)) {
       return 'stop';
     }
     const appointments = await applyOnCuit(request, student, message =>
@@ -2197,6 +2200,9 @@ export const AdminRequestsTab: React.FC<AdminRequestsTabProps> = ({
                 const colServiceType = { id: 'service_type', label: 'نوع الخدمة', getValue: (r: any) => typeof r.data?.selectedCertificate === 'object' ? r.data?.selectedCertificate?.name : (r.data?.selectedCertificate || '-') };
                 const colTransType = { id: 'trans_type', label: 'نوع التحول الرقمي', getValue: (r: any) => r.data?.transformation_type || '-' };
                 const colExamLang = { id: 'exam_lang', label: 'لغة الامتحان', getValue: (r: any) => r.data?.selectedExamLanguage || '-' };
+                const colRetakeModules = { id: 'retake_modules', label: 'مواد الإعادة', getValue: (r: any) => retakeColumns(r.data)?.modules || '-' };
+                const colRetakeCount = { id: 'retake_count', label: 'عدد مواد الإعادة', getValue: (r: any) => String(retakeColumns(r.data)?.count || '-') };
+                const colRetakeLanguage = { id: 'retake_language', label: 'لغة الإعادة', getValue: (r: any) => retakeColumns(r.data)?.language || '-' };
                 const colProjectTitle = { id: 'project_title', label: 'عنوان المشروع', getValue: (r: any) => r.data?.project_title || '-' };
                 const colGroupLink = { id: 'group_link', label: 'لينك الجروب', getValue: (r: any) => r.data?.group_link || '-' };
                 const colLeaderWhatsapp = { id: 'leader_whatsapp', label: 'واتساب الليدر', getValue: (r: any) => r.data?.leader_whatsapp || '-' };
@@ -2277,7 +2283,7 @@ export const AdminRequestsTab: React.FC<AdminRequestsTabProps> = ({
                     columns = [colName, colNameEn, colNationalId, colEmail, colWhatsapp, colServiceType, colAddress, colTotalPrice];
                     break;
                   case '7':
-                    columns = [colName, colNameEn, colNationalId, colEmail, colWhatsapp, colTransType, colExamLang, colTotalPrice, colDtFawryCode, colCuitEmail, colCuitAccess, colCuitDates];
+                    columns = [colName, colNameEn, colNationalId, colEmail, colWhatsapp, colTransType, colExamLang, colRetakeModules, colRetakeCount, colRetakeLanguage, colTotalPrice, colDtFawryCode, colCuitEmail, colCuitAccess, colCuitDates];
                     break;
                   case '8':
                     columns = [colName, colWhatsapp, colAddress, colTrack];
@@ -2341,6 +2347,7 @@ export const AdminRequestsTab: React.FC<AdminRequestsTabProps> = ({
                   'selectedCertificate',
                   'transformation_type',
                   'selectedExamLanguage',
+                  ...RETAKE_REQUEST_KEYS,
                   'project_title',
                   'group_link'
                 ]);

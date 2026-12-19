@@ -1,3 +1,4 @@
+import { retakeColumns } from '../../../modules/digitalTransformation/domain/retake';
 import React, { useState } from 'react';
 import {
   GripVertical,
@@ -368,6 +369,7 @@ export const AdminRequestsTable: React.FC<AdminRequestsTableProps> = ({
               const colServiceTypeVal = typeof request.data?.selectedCertificate === 'object' ? request.data?.selectedCertificate.name : request.data?.selectedCertificate || '-';
               const colTransTypeVal = request.data?.transformation_type || '-';
               const colExamLangVal = request.data?.selectedExamLanguage || '-';
+              const retake = retakeColumns(request.data);
               const colProjectTitleVal = (() => {
                 const t = request.data?.project_title;
                 if (t && t !== 'مشروع التخرج' && t !== 'طلب خدمة' && t !== 'طالب') return t;
@@ -461,7 +463,7 @@ export const AdminRequestsTable: React.FC<AdminRequestsTableProps> = ({
                 case '4': rowValues = [colNameVal, colNationalIdVal, colWhatsappVal, colDiplomaTypeVal, colDiplomaYearVal, colTrackVal, colEpOrderNumberVal]; break;
                 case '5': rowValues = [colNameVal, colWhatsappVal, colTrackVal, colTotalPriceVal, colSpecializationVal]; break;
                 case '6': rowValues = [colNameVal, colNameEnVal, colNationalIdVal, colEmailVal, colWhatsappVal, colServiceTypeVal, colAddressVal, colTotalPriceVal]; break;
-                case '7': rowValues = [colNameVal, colNameEnVal, colNationalIdVal, colEmailVal, colWhatsappVal, colTransTypeVal, colExamLangVal, colTotalPriceVal, colDtFawryCodeVal, cuitRecord.cuitEmail || '-', cuitRecord.cuitAccessCode || '-', cuitRecord.cuitAppointments?.join(' / ') || '-']; break;
+                case '7': rowValues = [colNameVal, colNameEnVal, colNationalIdVal, colEmailVal, colWhatsappVal, colTransTypeVal, colExamLangVal, retake?.modules || '-', String(retake?.count || '-'), retake?.language || '-', colTotalPriceVal, colDtFawryCodeVal, cuitRecord.cuitEmail || '-', cuitRecord.cuitAccessCode || '-', cuitRecord.cuitAppointments?.join(' / ') || '-']; break;
                 case '8': rowValues = [colNameVal, colWhatsappVal, colAddressVal, colTrackVal]; break;
                 case '9': rowValues = [colStudentNamesVal, colLeaderWhatsappVal, colTrackVal, colProjectTitleVal, colGroupLinkVal]; break;
                 case '10': rowValues = [colNameVal, colWhatsappVal, colDiplomaYearVal, colTrackVal, colDiplomaTypeVal, colTotalPriceVal]; break;

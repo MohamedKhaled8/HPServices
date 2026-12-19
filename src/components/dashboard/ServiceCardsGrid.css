@@ -1,0 +1,210 @@
+/* 2026 home page identity for the service tiles. Every selector here is prefixed with
+   svcg2- on purpose: no other page in the project uses that prefix, so nothing here can
+   ever leak onto another screen and nothing from another screen can ever leak onto this
+   one (the old .card-title bug this file replaces). */
+
+/* Mobile (default, no services list to scroll through): a dense 3-up grid of square
+   tiles instead of a one-row-per-service list, so all services fit in far less height. */
+.svcg2-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  width: 100%;
+}
+
+.svcg2-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  text-align: center;
+  direction: rtl;
+  width: 100%;
+  padding: 14px 6px 12px;
+  background: #ffffff;
+  border: 1.5px solid #eef0f4;
+  border-radius: 18px;
+  cursor: pointer;
+  font-family: inherit;
+  transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+.svcg2-card:hover {
+  border-color: var(--svcg2-color, #4f46e5);
+  box-shadow: 0 10px 24px -8px color-mix(in srgb, var(--svcg2-color, #4f46e5) 35%, transparent);
+  transform: translateY(-2px);
+}
+
+.svcg2-card:active {
+  transform: translateY(0);
+}
+
+.svcg2-card:disabled,
+.svcg2-card-locked {
+  cursor: not-allowed;
+}
+
+.svcg2-card:disabled {
+  opacity: 0.6;
+}
+
+.svcg2-card:disabled:hover {
+  transform: none;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  border-color: #eef0f4;
+}
+
+.svcg2-icon {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 13px;
+  background: color-mix(in srgb, var(--svcg2-color, #4f46e5) 14%, white);
+  color: var(--svcg2-color, #4f46e5);
+}
+
+.svcg2-icon svg {
+  width: 21px;
+  height: 21px;
+}
+
+.svcg2-body {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.svcg2-title {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #0f172a;
+  line-height: 1.3;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+/* The description and the trailing arrow only earn their place once a card has
+   room to breathe (tablet and up, below) — on a phone's 3-up grid they would
+   force extra height and bring back the long scroll this layout exists to avoid. */
+.svcg2-desc {
+  display: none;
+  font-size: 12.5px;
+  color: #64748b;
+  line-height: 1.5;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  -webkit-box-orient: vertical;
+}
+
+.svcg2-locked-label {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  margin-top: 2px;
+  font-size: 9.5px;
+  font-weight: 600;
+  color: #94a3b8;
+}
+
+.svcg2-chevron {
+  display: none;
+}
+
+/* Tablet and up: cards become a bento grid instead of a one-column list. */
+@media (min-width: 641px) {
+  .svcg2-grid {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 16px;
+  }
+
+  .svcg2-card {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 16px;
+    padding: 22px;
+    border-radius: 22px;
+    text-align: right;
+  }
+
+  .svcg2-icon {
+    width: 56px;
+    height: 56px;
+    border-radius: 16px;
+  }
+
+  .svcg2-body {
+    align-items: flex-start;
+    gap: 6px;
+  }
+
+  .svcg2-title {
+    font-size: 17px;
+    -webkit-line-clamp: unset;
+    overflow: visible;
+  }
+
+  .svcg2-desc {
+    display: -webkit-box;
+    font-size: 13.5px;
+    -webkit-line-clamp: 2;
+  }
+
+  .svcg2-locked-label {
+    justify-content: flex-start;
+    font-size: 11.5px;
+  }
+
+  .svcg2-chevron {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    color: #cbd5e1;
+    transition: background 0.2s ease, color 0.2s ease, transform 0.2s ease;
+    position: absolute;
+    left: 20px;
+    bottom: 20px;
+  }
+
+  .svcg2-card:hover:not(:disabled) .svcg2-chevron {
+    background: var(--svcg2-color, #4f46e5);
+    color: #fff;
+    transform: translateX(-3px);
+  }
+
+  .svcg2-card {
+    position: relative;
+    padding-bottom: 56px;
+  }
+}
+
+@media (min-width: 1024px) {
+  .svcg2-grid {
+    grid-template-columns: repeat(3, 1fr);
+    gap: 20px;
+  }
+
+  .svcg2-card {
+    padding: 26px;
+  }
+}
+
+@media (min-width: 1440px) {
+  .svcg2-grid {
+    grid-template-columns: repeat(4, 1fr);
+  }
+}

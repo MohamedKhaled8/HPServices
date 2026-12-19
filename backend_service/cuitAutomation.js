@@ -1,6 +1,7 @@
 // Digital transformation on the new site (cuit.scu.eg). The old eksc.usc.edu.eg automation stays in server.js.
 // The work is split into steps so the dashboard saves the mailbox and the access code before the next step runs:
-//   mailbox -> register -> book ... (the center approves) ... -> payment
+//   mailbox -> register -> request -> book ... (the center approves) ... -> payment
+// A student who already has an account (an earlier request, or a module retake) skips mailbox and register.
 
 const crypto = require('crypto');
 const fs = require('fs');
@@ -207,9 +208,43 @@ async function login(page, { email, accessCode }) {
     await snapshot(page, 'after-login');
 }
 
-const pageText = async (page) => core.normalizeArabic(await page.locator('body').innerText());
+/** The student's requests on "طلباتي": the site id, the service type, the status, and the links it offers. */
+async function openRequests(page) {
+    await open(page, '/applicant/requests');
+    if (!(await page.locator('a, button').filter({ hasText: /إضاف[هة] طلب/ }).count())) {
+        throw new CuitError(`صفحة "طلباتي" لم تفتح على موقع التحول الرقمي: ${(await siteErrors(page)) || 'بدون سبب'}`);
+    }
+    const rows = await page.locator('table tbody tr').evaluateAll((trs) => {
+        const headers = [...document.querySelectorAll('table thead th')].map((th) => th.textContent.replace(/\s+/g, ' ').trim());
+        const column = (name) => headers.findIndex((h) => h.includes(name));
+        const typeColumn = column('نوع الاختبار');
+        const statusColumn = column('حاله الطلب');
+        const text = (cell) => (cell ? cell.textContent.replace(/\s+/g, ' ').trim() : '');
+        return trs.map((tr) => {
+            const cells = [...tr.querySelectorAll('td')];
+            const link = (part) => tr.querySelector(`a[href*="${part}"]`)?.getAttribute('href') || '';
+            return {
+                view: link('/applicant/request/'),
+                book: link('/request-appointments/'),
+                pay: link('/applicant/confirm-request/'),
+                type: text(cells[typeColumn]),
+                status: text(cells[statusColumn])
+            };
+        });
+    });
+    return rows
+        .filter((r) => r.view)
+        .map((r) => ({ ...r, id: core.siteRequestIdFrom(r.view), canBook: Boolean(r.book) }));
+}
 
-async function addRequest(page, examLanguage) {
+/** Labels of the ticked module boxes. */
+const checkedModules = (page) =>
+    page
+        .locator('input[id^="module_"]:checked')
+        .evaluateAll((els) => els.map((el) => document.querySelector(`label[for="${el.id}"]`)?.textContent || ''));
+
+/** Fills and saves a new request; returns its id on the site. */
+async function addRequest(page, { examLanguage, retake, modules }) {
     await page.locator('a, button').filter({ hasText: /إضاف[هة] طلب/ }).first().click();
     const agree = page.locator('a:visible, button:visible').filter({ hasText: 'انتقل لإضافة الطلب' }).first();
     await agree.waitFor();
@@ -219,27 +254,37 @@ async function addRequest(page, examLanguage) {
 
     await chooseOption(page, '#cen_id', CENTER_NAME, 'المركز');
     await chooseOption(page, '#test_status_id', 'منح', 'الغرض من الشهادة');
-    await chooseOption(page, '#test_type_id', 'اختبار فقط', 'نوع الخدمة');
+    await chooseOption(page, '#test_type_id', retake ? core.SERVICE_TYPES.retake : core.SERVICE_TYPES.exam, 'نوع الخدمة');
     await chooseOption(page, '#language', core.examLanguageLabel(examLanguage), 'اللغة');
-    await chooseOption(page, '#test_num_id', String(core.CUIT_EXAMS.length), 'عدد الاختبارات');
-    // The site ticks and locks the mandatory exams itself, so only the electives are left to tick.
-    for (const exam of core.CUIT_EXAMS) {
+    await chooseOption(page, '#test_num_id', String(modules.length), 'عدد الاختبارات');
+    // A first application: the site ticks and locks the mandatory exams itself. A retake: nothing is ticked yet.
+    for (const exam of modules) {
         const id = await page.locator('label[for^="module_"]').filter({ hasText: exam }).first().getAttribute('for').catch(() => null);
         if (!id) throw new CuitError(`لم أجد اختبار "${exam}" في موقع التحول الرقمي.`);
         const box = page.locator(`#${id}`);
         if (!(await box.isChecked())) await box.check();
     }
-    const ticked = await page.locator('input[id^="module_"]:checked').count();
-    if (ticked !== core.CUIT_EXAMS.length || !(await page.isChecked('#first_time_radio'))) {
-        throw new CuitError(`اختيارات الطلب لم تكتمل (${ticked} اختبارات)، فلم أحفظه.`);
+    const ticked = await checkedModules(page);
+    const exact = ticked.length === modules.length && modules.every((exam) => ticked.some((label) => label.includes(exam)));
+    if (!exact || !(await page.isChecked('#first_time_radio'))) {
+        throw new CuitError(`اختيارات الطلب لم تطابق المطلوب (${ticked.length} من ${modules.length} اختبارات)، فلم أحفظه.`);
     }
     await snapshot(page, 'request-filled');
     await submit(page, page.locator('#request-form button[type="submit"]'));
     await snapshot(page, 'after-request');
+    const siteRequestId =
+        core.siteRequestIdFrom(page.url()) || (await page.locator('input[name="request_id"]').first().inputValue().catch(() => ''));
+    if (!siteRequestId) {
+        throw new CuitError(`الموقع لم يحفظ الطلب: ${(await siteErrors(page)) || 'بدون سبب'}`);
+    }
+    return siteRequestId;
 }
 
-/** Picks the earliest dates. The site either pairs day two with day one by itself or offers a second dropdown. */
-async function pickAppointments(page) {
+/**
+ * Picks the earliest dates. The site either pairs day two with day one by itself or offers a second dropdown.
+ * `expectedDays` is 2 for all seven exams; 0 accepts whatever days the site asks for (a retake).
+ */
+async function pickAppointments(page, expectedDays) {
     const dates = [];
     for (const select of await page.locator('select[name="request_appointments[]"]').all()) {
         const options = await select.locator('option').evaluateAll((els) =>
@@ -257,8 +302,8 @@ async function pickAppointments(page) {
     const chosen = await page
         .locator('[name="request_appointments[]"]')
         .evaluateAll((els) => els.filter((e) => e.value).length);
-    if (dates.length !== 2 || chosen !== 2) {
-        throw new CuitError(`صفحة المواعيد عرضت ${dates.length} ميعاد بدل 2، فلم أحجز شيئًا.`);
+    if (!dates.length || chosen !== dates.length || (expectedDays && dates.length !== expectedDays)) {
+        throw new CuitError(`صفحة المواعيد عرضت ${dates.length} ميعاد${expectedDays ? ` بدل ${expectedDays}` : ''}، فلم أحجز شيئًا.`);
     }
     await snapshot(page, 'appointments');
     await submit(page, page.locator('button:visible').filter({ hasText: 'تأكيد وحفظ المواعيد' }).first());
@@ -269,25 +314,38 @@ async function pickAppointments(page) {
     return dates;
 }
 
+/** Adds the request, or finds an unbooked one of the same type, and returns its id on the site. */
+async function placeRequest(page, data) {
+    const { retake, modules, errors } = core.requestModules(data.retakeModules);
+    if (errors.length) throw new CuitError(errors.join('، '));
+    const plan = core.planNewRequest(await openRequests(page), retake);
+    if (plan.error) throw new CuitError(plan.error);
+    if (plan.resumeId) return plan.resumeId;
+    return addRequest(page, { examLanguage: data.examLanguage, retake, modules });
+}
+
+/** Step: logs in and places the request. The dashboard saves the id before it books. */
+async function request(data) {
+    return withPage(async (page) => {
+        await login(page, data);
+        return { siteRequestId: await placeRequest(page, data) };
+    });
+}
+
+/** Step: books the earliest dates for the request. Without an id (an older dashboard) it places the request first. */
 async function book(data) {
     return withPage(async (page) => {
         await login(page, data);
-        const isEmpty = (await pageText(page)).includes('لا يوجد طلبات');
-        if (isEmpty) {
-            await addRequest(page, data.examLanguage);
-        } else {
-            // A request already exists, so never add a second one; only finish its appointments when they are missing.
-            if (!(await page.locator('table tbody a[href*="/applicant/request/"]').count())) {
-                throw new CuitError('صفحة "طلباتي" ظهرت بشكل غير متوقع، فلم أضف طلبًا.');
-            }
-            const pending = page.locator('table tbody a[href*="/request-appointments/"]').first();
-            if (!(await pending.count())) return { appointments: [], alreadyBooked: true };
-            await page.goto(await pending.getAttribute('href'), { waitUntil: 'load' });
-        }
+        const siteRequestId = data.siteRequestId ? String(data.siteRequestId) : await placeRequest(page, data);
+        const row = (await openRequests(page)).find((r) => r.id === siteRequestId);
+        if (!row) throw new CuitError('الطلب ده مش موجود على حساب الطالب في موقع التحول الرقمي.');
+        if (!row.canBook) return { siteRequestId, appointments: [], alreadyBooked: true };
+        await page.goto(new URL(row.book, SITE).href, { waitUntil: 'load' });
         if (!page.url().includes('request-appo')) {
             throw new CuitError(`الموقع لم يفتح صفحة المواعيد: ${(await siteErrors(page)) || 'بدون سبب'}`);
         }
-        return { appointments: await pickAppointments(page) };
+        const expectedDays = core.requestModules(data.retakeModules).retake ? 0 : 2;
+        return { siteRequestId, appointments: await pickAppointments(page, expectedDays) };
     });
 }
 
@@ -295,21 +353,20 @@ async function book(data) {
 async function payment(data) {
     return withPage(async (page) => {
         await login(page, data);
-        const row = page.locator('table tbody tr').first();
-        if (!(await row.count())) throw new CuitError('لا يوجد طلب لهذا الطالب على موقع التحول الرقمي.');
-        // Columns end with: ..., request status, actions.
-        const siteStatus = (await row.locator('td').nth(-2).innerText()).replace(/\s+/g, ' ').trim();
-        const payLink = row.locator('a[href*="/applicant/confirm-request/"]').first();
-        if (await payLink.count()) {
-            await page.goto(await payLink.getAttribute('href'), { waitUntil: 'load' });
+        const rows = await openRequests(page);
+        // Older records have no saved id; their account holds a single request.
+        const row = data.siteRequestId ? rows.find((r) => r.id === String(data.siteRequestId)) : rows[0];
+        if (!row) throw new CuitError('لا يوجد طلب لهذا الطالب على موقع التحول الرقمي.');
+        if (row.pay) {
+            await page.goto(new URL(row.pay, SITE).href, { waitUntil: 'load' });
             await snapshot(page, 'payment');
         }
-        const paymentCode = core.findPaymentCode(await page.locator('body').innerText());
-        return { paymentCode, siteStatus };
+        const paymentCode = row.pay ? core.findPaymentCode(await page.locator('body').innerText()) : '';
+        return { paymentCode, siteStatus: row.status };
     });
 }
 
-const STEPS = { mailbox: createMailbox, register, book, payment };
+const STEPS = { mailbox: createMailbox, register, request, book, payment };
 
 /** Whether this server can reach the two sites the automation needs. */
 async function checkReachable() {

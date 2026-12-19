@@ -91,6 +91,45 @@ function prepareApplicant(data) {
 /** Our form's choice ("إختبار فقط (بالغة الإنجليزية)") to the site's language option. */
 const examLanguageLabel = (choice) => (/نجليز|english/i.test(String(choice || '')) ? 'الإنجليزية' : 'العربية');
 
+/** The site's service types: a first application, or a retake of some modules. */
+const SERVICE_TYPES = { exam: 'اختبار فقط', retake: 'اعاده اختبار' };
+
+/**
+ * The modules a request asks for: every exam for a first application (no retake list),
+ * or the retake's own modules. `errors` is non-empty when a retake list is unusable.
+ */
+function requestModules(retakeModules) {
+    if (retakeModules == null) return { retake: false, modules: [...CUIT_EXAMS], errors: [] };
+    const wanted = Array.isArray(retakeModules) ? retakeModules.map(String) : [];
+    const modules = CUIT_EXAMS.filter((exam) => wanted.includes(exam));
+    const errors = [];
+    if (!modules.length) errors.push('مفيش مواد إعادة محفوظة للطالب');
+    if (modules.length !== wanted.length) errors.push('فيه مادة إعادة مش معروفة');
+    return { retake: true, modules, errors };
+}
+
+/** The request id in a site link such as /applicant/request/15381 or /request-appointments/15381. */
+function siteRequestIdFrom(text) {
+    const m = String(text || '').match(/\/(?:applicant\/request|request-appointments|applicant\/confirm-request)\/(\d+)/);
+    return m ? m[1] : '';
+}
+
+/**
+ * What to do with the student's existing requests on the site before adding one.
+ * rows: [{ id, type, canBook }] where canBook means the site still offers "حجز موعد".
+ * Returns { resumeId } to finish an unbooked request of the same type, { add: true }, or { error }.
+ */
+function planNewRequest(rows, retake) {
+    const wanted = normalizeArabic(retake ? SERVICE_TYPES.retake : SERVICE_TYPES.exam);
+    const sameType = (rows || []).filter((r) => normalizeArabic(r.type) === wanted);
+    const open = sameType.find((r) => r.canBook);
+    if (open) return { resumeId: open.id };
+    if (!retake && sameType.length) {
+        return { error: 'الطالب عنده طلب "اختبار فقط" على موقع التحول الرقمي بالفعل، فلم أضف طلبًا تانيًا.' };
+    }
+    return { add: true };
+}
+
 /** A 7-13 digit number that the page itself labels as the payment code; '' when there is none. */
 function findPaymentCode(text) {
     const m = normalizeArabic(text).match(
@@ -100,7 +139,7 @@ function findPaymentCode(text) {
 }
 
 module.exports = {
-    findPaymentCode,
+    findPaymentCode, SERVICE_TYPES, requestModules, siteRequestIdFrom, planNewRequest,
     CUIT_EXAMS, normalizeArabic, birthDateFromNationalId, governorateId, parseArabicDate,
     earliestAppointment, prepareApplicant, examLanguageLabel
 };

@@ -6,6 +6,7 @@ import { checkIsAdmin, subscribeToServiceSettings, subscribeToLatestNews, subscr
 import { ServiceSettings } from '../types';
 import { resolveHeroBackgroundUrls } from '../utils/backgroundImages';
 import LivePlatformStats from '../components/LivePlatformStats';
+import ServiceCardsGrid, { ServiceCardItem } from '../components/dashboard/ServiceCardsGrid';
 import '../styles/DashboardPage.css';
 import '../styles/GeometricShapes.css';
 import {
@@ -27,6 +28,11 @@ interface DashboardPageProps {
   onRequestsClick: () => void;
   onNewsClick: () => void;
 }
+
+// 2026 home page identity (ServiceCardsGrid, next to this file). Keep the old
+// icon-above-title cards further down working untouched; flip this one line to
+// bring them back if the new design ever needs to be rolled back.
+const USE_NEW_HOME_CARDS_DESIGN = true;
 
 const ICON_MAP: Record<string, React.ElementType> = {
   // Generic mappings
@@ -270,6 +276,12 @@ const DashboardPage: React.FC<DashboardPageProps> = ({
   }, []);
 
   const getFirstName = (fullName: string): string => fullName.split(' ')[0];
+
+  // The bare icon element, for the new ServiceCardsGrid design (it styles its own badge).
+  const renderServiceIconGlyph = (iconName: string) => {
+    const IconComponent = ICON_MAP[iconName] || Book;
+    return <IconComponent strokeWidth={1.75} />;
+  };
 
   // Render optimized icons with CSS animation instead of heavy Lottie files
   const renderServiceIcon = (serviceId: string, iconName: string) => {
@@ -548,6 +560,44 @@ const DashboardPage: React.FC<DashboardPageProps> = ({
           </div>
         )}
 
+        {USE_NEW_HOME_CARDS_DESIGN ? (
+          <ServiceCardsGrid
+            items={[...SERVICES]
+              .sort((a, b) => {
+                const orderA = adminPrefs.serviceOrder?.indexOf(a.id) ?? -1;
+                const orderB = adminPrefs.serviceOrder?.indexOf(b.id) ?? -1;
+                const rankA = orderA === -1 ? 999 : orderA;
+                const rankB = orderB === -1 ? 999 : orderB;
+                return rankA - rankB;
+              })
+              .map((service): ServiceCardItem => {
+                const setting = serviceSettings[service.id];
+                const isActive = typeof setting === 'boolean' ? setting : (setting?.active !== false);
+                const isRegisterService = service.id === '1';
+                const isBlockedByGate = routeGateLocked && !isRegisterService;
+                const isClickable = isRegisterService ? isActive : (isActive && !routeGateLocked);
+                return {
+                  id: service.id,
+                  nameAr: service.nameAr,
+                  descriptionAr: service.descriptionAr,
+                  color: service.color,
+                  icon: renderServiceIconGlyph(service.icon),
+                  isActive,
+                  isClickable,
+                  lockedLabel: routeGateLocked && !isRegisterService ? 'أكمل سجل بياناتك أولاً' : 'الخدمة ستتوفر قريبا',
+                  onClick: () => {
+                    if (!isActive) return;
+                    if (isBlockedByGate) {
+                      setRouteGateSnack(true);
+                      window.setTimeout(() => setRouteGateSnack(false), 7000);
+                      return;
+                    }
+                    onServiceClick(service.id);
+                  }
+                };
+              })}
+          />
+        ) : (
         <div className="services-grid">
 
           {
@@ -606,6 +656,7 @@ const DashboardPage: React.FC<DashboardPageProps> = ({
               })
           }
         </div>
+        )}
 
       </main>
 

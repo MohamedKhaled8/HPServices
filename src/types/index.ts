@@ -217,6 +217,8 @@ export interface DigitalTransformationConfig {
     instaPay: string;
     cashWallet: string;
   };
+  /** Price of one module in a module retake; see modules/digitalTransformation/domain/retake.ts. */
+  retakeModulePrice?: number;
 }
 
 export interface FinalReviewConfig {

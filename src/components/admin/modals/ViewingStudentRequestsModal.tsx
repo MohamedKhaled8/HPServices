@@ -6,6 +6,7 @@ import { normalizePhone } from '../../../utils/requestsSearchCore';
 import { db } from '../../../config/firebase';
 import { collection, query, where, getDocs, doc, getDoc } from 'firebase/firestore';
 import { syncStudentRequestCount } from '../../../services/studentRequestsCountService';
+import { retakeModuleNames } from '../../../modules/digitalTransformation/domain/retake';
 
 interface ViewingStudentRequestsModalProps {
   student: StudentData | null;
@@ -288,6 +289,17 @@ const ViewingStudentRequestsModal: React.FC<ViewingStudentRequestsModalProps> = 
                                     </div>
                                   ))}
                                 </div>
+                              </div>
+                            );
+                          }
+
+                          if (key === 'retake_modules') {
+                            const names = retakeModuleNames(value);
+                            if (names.length === 0) return null;
+                            return (
+                              <div key={key} style={{ display: 'flex', flexDirection: 'column', gap: '4px', gridColumn: '1 / -1' }}>
+                                <span style={{ fontSize: '12px', color: '#64748b', fontWeight: '600' }}>{translateKey(key)} ({names.length}):</span>
+                                <span style={{ fontSize: '14px', color: '#0f172a' }}>{names.join('، ')}</span>
                               </div>
                             );
                           }

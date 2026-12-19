@@ -41,6 +41,10 @@ import { supabase, ASSIGNMENTS_BUCKET } from '../config/supabaseClient';
 import { CLOUDINARY_CONFIG, UPLOAD_PRESET } from '../config/cloudinary';
 import { uploadMultipleToCloudStorage, CloudProvider } from './cloudStorageService';
 import { deleteCloudStorageFilesBackground } from './cloudStorageDeletion';
+import {
+  settingsPatchProblems,
+  type DigitalTransformationSettingsPatch
+} from '../modules/digitalTransformation/domain/configChanges';
 import { StudentData, ServiceRequest, ServiceRequestWorkflowStatus, UploadedFile, BookServiceConfig, FeesServiceConfig, AssignmentsServiceConfig, CertificatesServiceConfig, DigitalTransformationConfig, FinalReviewConfig, GraduationProjectConfig, AssignedFile, ServiceSettings, StatementEnrollmentConfig, DistributionReport } from '../types';
 import type { Query, QueryDocumentSnapshot, DocumentData, WriteBatch } from 'firebase/firestore';
 import { logger } from '../utils/logger';
@@ -5257,35 +5261,34 @@ export const getDigitalTransformationConfig = async (): Promise<DigitalTransform
   }
 };
 
-export const updateDigitalTransformationConfig = async (config: DigitalTransformationConfig): Promise<void> => {
-  try {
-    // Clean the config to remove undefined values
-    const cleanConfig = {
-      transformationTypes: config.transformationTypes.map(t => ({
-        id: t.id,
-        name: t.name || '',
-        price: t.price || 0
-      })),
-      examLanguage: Array.isArray(config.examLanguage) ? config.examLanguage : (config.examLanguage ? [config.examLanguage] : []),
-      paymentMethods: config.paymentMethods
+/**
+ * Saves only the sections in `patch`; every other field of the stored settings stays as it is.
+ * The settings page sends just what the admin edited, so a save cannot reset the payment numbers.
+ */
+export const updateDigitalTransformationConfig = async (patch: DigitalTransformationSettingsPatch): Promise<void> => {
+  const problems = settingsPatchProblems(patch);
+  if (problems.length) throw new Error(problems.join('، '));
+  const clean: Record<string, unknown> = {};
+  if (patch.transformationTypes) {
+    clean.transformationTypes = patch.transformationTypes.map((t) => ({ id: t.id, name: t.name || '', price: t.price || 0 }));
+  }
+  if (patch.examLanguage) clean.examLanguage = patch.examLanguage.filter((l) => String(l || '').trim());
+  if (patch.paymentMethods) {
+    clean.paymentMethods = {
+      instaPay: String(patch.paymentMethods.instaPay || '').trim(),
+      cashWallet: String(patch.paymentMethods.cashWallet || '').trim()
     };
+  }
+  if ('retakeModulePrice' in patch) clean.retakeModulePrice = Number(patch.retakeModulePrice);
+  if (!Object.keys(clean).length) return;
 
-    logger.log('Saving digital transformation config to Firebase:', {
-      hasTypes: !!cleanConfig.transformationTypes,
-      typesCount: cleanConfig.transformationTypes?.length || 0,
-      languagesCount: cleanConfig.examLanguage?.length || 0
-    });
-
+  try {
     await setDoc(
       doc(db, 'config', 'digitalTransformationService'),
-      {
-        ...cleanConfig,
-        updatedAt: serverTimestamp()
-      },
+      { ...clean, updatedAt: serverTimestamp() },
       { merge: true }
     );
-
-    logger.log('Digital transformation config saved to Firebase successfully');
+    logger.log('Digital transformation config saved:', Object.keys(clean).join(', '));
   } catch (error: any) {
     logger.error('Error saving digital transformation config:', error);
     throw new Error(error.message || 'حدث خطأ أثناء تحديث إعدادات التحول الرقمي');
@@ -5515,6 +5518,15 @@ export const getDigitalTransformationCodeByRequest = async (requestId: string): 
     query(collection(db, 'digitalTransformationCodes'), where('requestId', '==', requestId), limit(1))
   );
   return snapshot.empty ? null : snapshot.docs[0].data();
+};
+
+/** Every digital transformation record of one student (admin only), e.g. to reuse their cuit.scu.eg account. */
+export const getDigitalTransformationCodesByStudent = async (studentId: string): Promise<any[]> => {
+  if (!studentId) return [];
+  const snapshot = await getDocs(
+    query(collection(db, 'digitalTransformationCodes'), where('studentId', '==', studentId), limit(20))
+  );
+  return snapshot.docs.map((d) => d.data());
 };
 
 // Get Digital Transformation Codes

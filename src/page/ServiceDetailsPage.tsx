@@ -11,6 +11,15 @@ import FileUpload from '../components/FileUpload';
 import { logger } from '../utils/logger';
 import { areAssignmentsMutuallyExclusive } from '../utils/assignmentClassifier';
 import { getServicePaymentNumber } from '../utils/servicePaymentNumber';
+import RetakeModulesPicker from '../modules/digitalTransformation/presentation/RetakeModulesPicker';
+import {
+    RETAKE_CHOICE,
+    digitalTransformationTotal,
+    isRetakeChoice,
+    normalizeRetakeModules,
+    retakeModulePrice,
+    retakeProblems
+} from '../modules/digitalTransformation/domain/retake';
 import '../styles/ServiceDetailsPage.css';
 
 /** واتساب متابعة الطلب بعد التقديم — الرقم: +20 10 50889596 */
@@ -54,6 +63,17 @@ const ServiceDetailsPage: React.FC<ServiceDetailsPageProps> = ({
     const [requireRouteReg, setRequireRouteReg] = useState(false);
     const [wantsMalazem, setWantsMalazem] = useState(false);
     const [missingFieldNames, setMissingFieldNames] = useState<string[]>([]);
+
+    // Digital transformation (service 7): a module retake pays per module instead of the type's price.
+    const isDtRetake = service?.id === '7' && isRetakeChoice(serviceData.exam_language);
+    const dtSelectedType = digitalTransformationConfig?.transformationTypes.find(t => t.id === serviceData.transformation_type);
+    const dtTotal = digitalTransformationTotal({
+        trainingChoice: serviceData.exam_language,
+        typePrice: dtSelectedType?.price || 0,
+        retakeModules: serviceData.retake_modules,
+        modulePrice: retakeModulePrice(digitalTransformationConfig),
+        wantsMalazem
+    });
     const [formAttempted, setFormAttempted] = useState(false);
     const [englishNameWarning, setEnglishNameWarning] = useState(false);
 
@@ -397,6 +417,9 @@ const ServiceDetailsPage: React.FC<ServiceDetailsPageProps> = ({
             .filter(field => {
                 if (!field.required) return false;
 
+                // إعادة الموديول لا تحتاج نوع التحول الرقمي (سعرها بالمادة)
+                if (isDtRetake && field.name === 'transformation_type') return false;
+
                 // خدمة شحن الكتب: لا نعتمد على student_names في التحقق العام (يتم التحقق باستخدام names_array أدناه)
                 if (service.id === '3' && field.name === 'student_names') {
                     return false;
@@ -445,6 +468,11 @@ const ServiceDetailsPage: React.FC<ServiceDetailsPageProps> = ({
 
         if (service.id === '6' && !selectedCertificate) {
             newMissingNames.push('certificate');
+        }
+
+        if (isDtRetake) {
+            if (!normalizeRetakeModules(serviceData.retake_modules).length) newMissingNames.push('retake_modules');
+            if (!serviceData.retake_language) newMissingNames.push('retake_language');
         }
 
         // خدمة 5: حل وتسليم التكليفات - يجب اختيار تكليف واحد على الأقل
@@ -581,7 +609,7 @@ const ServiceDetailsPage: React.FC<ServiceDetailsPageProps> = ({
             return;
         }
 
-        if (service.id === '7' && !serviceData.transformation_type) {
+        if (service.id === '7' && !isDtRetake && !serviceData.transformation_type) {
             setSubmitMessage({
                 type: 'error',
                 text: 'يرجى اختيار نوع التحول الرقمي'
@@ -597,6 +625,15 @@ const ServiceDetailsPage: React.FC<ServiceDetailsPageProps> = ({
             });
             setIsSubmitting(false);
             return;
+        }
+
+        if (isDtRetake) {
+            const problems = retakeProblems({ modules: serviceData.retake_modules, language: serviceData.retake_language || '' });
+            if (problems.length) {
+                setSubmitMessage({ type: 'error', text: problems.join('، ') });
+                setIsSubmitting(false);
+                return;
+            }
         }
 
         try {
@@ -649,14 +686,22 @@ const ServiceDetailsPage: React.FC<ServiceDetailsPageProps> = ({
                 requestData.totalPrice = selectedCertificate.price;
             }
 
-            if (service.id === '7' && digitalTransformationConfig) {
-                const selectedType = digitalTransformationConfig.transformationTypes.find(t => t.id === serviceData.transformation_type);
-                if (selectedType) {
-                    requestData.selectedTransformationType = selectedType;
-                    requestData.totalPrice = selectedType.price + (wantsMalazem ? 200 : 0);
-                }
+            if (service.id === '7') {
                 if (serviceData.exam_language) {
                     requestData.selectedExamLanguage = serviceData.exam_language;
+                }
+                if (isDtRetake) {
+                    delete requestData.transformation_type;
+                    requestData.retake_modules = normalizeRetakeModules(serviceData.retake_modules);
+                    requestData.retake_module_price = retakeModulePrice(digitalTransformationConfig);
+                    requestData.totalPrice = dtTotal;
+                } else {
+                    delete requestData.retake_modules;
+                    delete requestData.retake_language;
+                    if (dtSelectedType) {
+                        requestData.selectedTransformationType = dtSelectedType;
+                        requestData.totalPrice = dtTotal;
+                    }
                 }
             }
 
@@ -1064,6 +1109,8 @@ ${transferLine}تم التقديم علي خدمه ( ${serviceTitle} )
                             {service.fields.filter(field => !disabledFields.includes(field.name)).map(field => {
                                 // Ignore student_names for Service 3 as it's handled by custom logic below
                                 if (service.id === '3' && field.name === 'student_names') return null;
+                                // إعادة الموديول سعرها بالمادة، فلا تحتاج نوع التحول الرقمي
+                                if (isDtRetake && field.name === 'transformation_type') return null;
 
                                 // تجاهل حقول Other إذا لم يتم اختيار Other أو أخرى
                                 if (field.name.endsWith('_other')) {
@@ -1894,13 +1941,23 @@ ${transferLine}تم التقديم علي خدمه ( ${serviceTitle} )
                                                 className={`field-select-clean ${(formAttempted && missingFieldNames.includes('exam_language')) ? 'error-border' : ''}`}
                                             >
                                                 <option value="">اختر نوع التدريب...</option>
-                                                {availableLanguages.map((language, index) => (
+                                                {[...availableLanguages.filter(language => !isRetakeChoice(language)), RETAKE_CHOICE].map((language, index) => (
                                                     <option key={index} value={language}>{language}</option>
                                                 ))}
                                             </select>
                                         </div>
                                     );
                                 })()}
+                                {isDtRetake && (
+                                    <RetakeModulesPicker
+                                        modules={normalizeRetakeModules(serviceData.retake_modules)}
+                                        language={serviceData.retake_language || ''}
+                                        modulePrice={retakeModulePrice(digitalTransformationConfig)}
+                                        showErrors={formAttempted}
+                                        onModulesChange={(modules) => handleServiceDataChange('retake_modules', modules)}
+                                        onLanguageChange={(language) => handleServiceDataChange('retake_language', language)}
+                                    />
+                                )}
                             </div>
                         </section>
                     )}
@@ -1999,13 +2056,11 @@ ${transferLine}تم التقديم علي خدمه ( ${serviceTitle} )
                                     </div>
                                 </div>
                             )}
-                            {service.id === '7' && digitalTransformationConfig && serviceData.transformation_type && (
+                            {service.id === '7' && (isDtRetake ? normalizeRetakeModules(serviceData.retake_modules).length > 0 : Boolean(dtSelectedType)) && (
                                 <div className="payment-amount">
                                     <div className="selected-price">
                                         <strong>
-                                            المبلغ المستحق للدفع: {
-                                                (digitalTransformationConfig.transformationTypes.find(t => t.id === serviceData.transformation_type)?.price || 0) + (wantsMalazem ? 200 : 0)
-                                            } جنيه
+                                            المبلغ المستحق للدفع: {dtTotal} جنيه
                                             {wantsMalazem && <span style={{ fontSize: '13px', color: '#2563eb', marginRight: '8px' }}>(شامل 200 جنيه ملازم)</span>}
                                         </strong>
                                     </div>
