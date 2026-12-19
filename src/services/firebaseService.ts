@@ -33,8 +33,11 @@ import {
   limit,
   startAfter,
   getCountFromServer,
-  increment
+  increment,
+  updateDoc,
+  arrayUnion
 } from 'firebase/firestore';
+import { ALL_REQUEST_SERVICE_IDS } from '../modules/studentRequests/requestIndex';
 import { ref, deleteObject } from 'firebase/storage';
 import { auth, db, storage, firebaseConfig } from '../config/firebase';
 import { supabase, ASSIGNMENTS_BUCKET } from '../config/supabaseClient';
@@ -4543,6 +4546,12 @@ export const addServiceRequest = async (request: ServiceRequest): Promise<string
 
     // Save request - only links, no base64, optimized and secure
     await setDoc(requestRef, safeRequestData);
+    if (request.studentId) {
+      // Keeps the student's request index in step, so their home page listens to this service.
+      await updateDoc(doc(db, 'students', request.studentId), {
+        requestServiceIds: arrayUnion(String(request.serviceId))
+      }).catch((e) => logger.error('request index update failed', e));
+    }
     void incrementPlatformRequestsCount();
     void atomicIncrementNewRequest(String(request.serviceId), request.status || 'pending');
 
@@ -4626,13 +4635,21 @@ export const getServiceRequests = async (studentId?: string): Promise<ServiceReq
 };
 
 // Real-time listener for service requests
+export interface ServiceRequestsSubscriptionOptions {
+  /** Listen to these services only (the student's request index); every service when omitted. */
+  serviceIds?: readonly string[];
+  /** Called once, after every listened service answered; `complete` is false when any of them failed. */
+  onInitialLoad?: (result: { complete: boolean; requests: ServiceRequest[] }) => void;
+}
+
 export const subscribeToServiceRequests = (
   studentId: string | null,
-  callback: (requests: ServiceRequest[]) => void
+  callback: (requests: ServiceRequest[]) => void,
+  options: ServiceRequestsSubscriptionOptions = {}
 ): (() => void) => {
-  // Subscribe to all service collections and merge results
-  const serviceIds = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12'];
+  const serviceIds = options.serviceIds ? [...options.serviceIds] : [...ALL_REQUEST_SERVICE_IDS];
   const unsubscribes: (() => void)[] = [];
+  let failedServices = 0;
   const requestsByService = new Map<string, ServiceRequest[]>();
   const loadedServices = new Set<string>();
   let initialLoadComplete = false;
@@ -4642,7 +4659,16 @@ export const subscribeToServiceRequests = (
     const merged: ServiceRequest[] = [];
     requestsByService.forEach(reqs => merged.push(...reqs));
     callback(merged);
+    return merged;
   };
+
+  const finishInitialLoad = () => {
+    initialLoadComplete = true;
+    const merged = flushCallback();
+    options.onInitialLoad?.({ complete: failedServices === 0, requests: merged });
+  };
+
+  if (serviceIds.length === 0) finishInitialLoad();
 
   serviceIds.forEach(serviceId => {
     const collectionName = `serviceRequests_${serviceId}`;
@@ -4667,21 +4693,16 @@ export const subscribeToServiceRequests = (
       loadedServices.add(serviceId);
 
       if (!initialLoadComplete) {
-        if (loadedServices.size === serviceIds.length) {
-          initialLoadComplete = true;
-          flushCallback();
-        }
+        if (loadedServices.size === serviceIds.length) finishInitialLoad();
       } else {
         if (debounceTimer) clearTimeout(debounceTimer);
         debounceTimer = setTimeout(flushCallback, 50);
       }
     }, (error) => {
       logger.error(`Error in service requests subscription for ${serviceId}:`, error);
+      if (!loadedServices.has(serviceId)) failedServices++;
       loadedServices.add(serviceId);
-      if (!initialLoadComplete && loadedServices.size === serviceIds.length) {
-        initialLoadComplete = true;
-        flushCallback();
-      }
+      if (!initialLoadComplete && loadedServices.size === serviceIds.length) finishInitialLoad();
     });
 
     unsubscribes.push(unsubscribe);
@@ -4692,6 +4713,21 @@ export const subscribeToServiceRequests = (
     if (debounceTimer) clearTimeout(debounceTimer);
     unsubscribes.forEach(unsub => unsub());
   };
+};
+
+/**
+ * Records a finished full scan on the student doc: adds the services found (never removes one, so a
+ * request made meanwhile is not lost) and stamps the scan time that decides when the next one runs.
+ */
+export const recordStudentRequestIndex = async (
+  studentId: string,
+  foundServiceIds: string[],
+  hasIndex: boolean
+): Promise<void> => {
+  const patch: Record<string, unknown> = { requestIndexCheckedAt: Date.now() };
+  if (foundServiceIds.length) patch.requestServiceIds = arrayUnion(...foundServiceIds);
+  else if (!hasIndex) patch.requestServiceIds = [];
+  await updateDoc(doc(db, 'students', studentId), patch);
 };
 
 // Admin Functions

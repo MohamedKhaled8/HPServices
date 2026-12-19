@@ -50,7 +50,7 @@ export const StudentProvider: React.FC<{ children: ReactNode }> = ({ children })
     addServiceRequest,
     updateServiceRequest,
     getServiceRequest
-  } = useServiceRequestsManager(student?.id, adminRole);
+  } = useServiceRequestsManager(student, adminRole);
 
   useEffect(() => {
     const unsubTokenRefresh = setupSilentTokenRefresh();
