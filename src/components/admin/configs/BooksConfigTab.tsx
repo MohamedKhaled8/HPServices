@@ -14,16 +14,10 @@ const BooksConfigTab: React.FC<BooksConfigTabProps> = ({ showAlert }) => {
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
+    // لا نخترع إعدادات افتراضية فيها أرقام دفع حقيقية: لو فايربيز رجّع قيمة فاضية
+    // مؤقتًا (كاش عابر)، ده كان سبب رجوع رقم الدفع القديم من تلقاء نفسه بعد أي حفظ.
     const unsubscribe = subscribeToBookServiceConfig((config) => {
-      if (config) {
-        setBookConfig(config);
-      } else {
-        setBookConfig({
-          serviceName: 'شحن الكتب الدراسية',
-          prices: { '1': 1750, '2': 3440, '3': 5160, '4': 6820, '5': 8450, '6': 10200, '7': 11885, '8': 13580, '9': 15210, '10': 16900, '11': 18500 },
-          paymentMethods: { instaPay: '', cashWallet: '01050889591' }
-        });
-      }
+      setBookConfig(config);
       setIsLoading(false);
     });
     return () => unsubscribe();
@@ -57,7 +51,7 @@ const BooksConfigTab: React.FC<BooksConfigTabProps> = ({ showAlert }) => {
         <div className="section-header">
           <h2>إعدادات خدمة الكتب</h2>
           {!isEditingBooks ? (
-            <button type="button" onClick={() => setIsEditingBooks(true)} className="edit-button">
+            <button type="button" onClick={() => setIsEditingBooks(true)} className="edit-button" disabled={!bookConfig}>
               <Edit2 size={18} />
               تعديل
             </button>
@@ -74,6 +68,12 @@ const BooksConfigTab: React.FC<BooksConfigTabProps> = ({ showAlert }) => {
             </div>
           )}
         </div>
+
+        {!bookConfig && (
+          <p style={{ padding: '16px', color: '#b45309', background: '#fffbeb', border: '1px solid #fde68a', borderRadius: '8px' }}>
+            إعدادات خدمة الكتب لم تتحمّل من قاعدة البيانات. حاول تحديث الصفحة قبل الحفظ.
+          </p>
+        )}
 
         {bookConfig && (
           <div className="book-config-form">

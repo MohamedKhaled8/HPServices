@@ -13,17 +13,11 @@ const FinalReviewConfigTab: React.FC<FinalReviewConfigTabProps> = ({ showAlert }
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
+    // لا نخترع إعدادات افتراضية فيها أرقام دفع حقيقية: لو فايربيز رجّع قيمة فاضية
+    // مؤقتًا (كاش عابر)، ده كان سبب رجوع رقم الدفع القديم من تلقاء نفسه بعد أي حفظ —
+    // وزرار الحفظ هنا ظاهر طول الوقت، فمش محتاج تعديل لإن الحفظ يحصل.
     const unsubscribe = subscribeToFinalReviewConfig((config) => {
-      if (config) {
-        setFinalReviewConfig(config);
-      } else {
-        const defaultConfig: FinalReviewConfig = {
-          serviceName: 'المراجعة النهائية',
-          paymentAmount: 500,
-          paymentMethods: { instaPay: '', cashWallet: '01050889591' }
-        };
-        setFinalReviewConfig(defaultConfig);
-      }
+      setFinalReviewConfig(config);
       setIsLoading(false);
     });
     return () => unsubscribe();
@@ -55,11 +49,17 @@ const FinalReviewConfigTab: React.FC<FinalReviewConfigTabProps> = ({ showAlert }
       <div className="books-section">
         <div className="section-header">
           <h2>إعدادات المراجعة النهائية</h2>
-          <button type="button" onClick={handleSaveFinalReviewConfig} className="save-button" disabled={isSaving}>
+          <button type="button" onClick={handleSaveFinalReviewConfig} className="save-button" disabled={isSaving || !finalReviewConfig}>
             <Save size={18} />
             {isSaving ? 'جاري الحفظ...' : 'حفظ'}
           </button>
         </div>
+
+        {!finalReviewConfig && (
+          <p style={{ padding: '16px', color: '#b45309', background: '#fffbeb', border: '1px solid #fde68a', borderRadius: '8px' }}>
+            إعدادات المراجعة النهائية لم تتحمّل من قاعدة البيانات. حاول تحديث الصفحة قبل الحفظ.
+          </p>
+        )}
 
         {finalReviewConfig && (
           <div className="book-config-form">

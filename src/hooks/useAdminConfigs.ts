@@ -49,7 +49,7 @@ export function useAdminConfigs({ dataReady, isLoading }: UseAdminConfigsProps) 
             '10': 16900,
             '11': 18500
           },
-          paymentMethods: { instaPay: '', cashWallet: '01050889591' }
+          paymentMethods: { instaPay: '', cashWallet: '' }
         });
       }
     });
@@ -61,7 +61,7 @@ export function useAdminConfigs({ dataReady, isLoading }: UseAdminConfigsProps) 
         setAssignmentsConfig({
           serviceName: 'حل وتسليم تكاليف الترم الاول',
           assignments: [],
-          paymentMethods: { instaPay: '', cashWallet: '01050889591' }
+          paymentMethods: { instaPay: '', cashWallet: '' }
         });
       }
     });
@@ -73,7 +73,7 @@ export function useAdminConfigs({ dataReady, isLoading }: UseAdminConfigsProps) 
         const defaultConfig: StatementEnrollmentConfig = {
           serviceName: 'التقديم علي افادة و اثبات قيد',
           paymentAmount: 400,
-          paymentMethods: { instaPay: 'raoufpk97@instapay', cashWallet: '01050889591' }
+          paymentMethods: { instaPay: '', cashWallet: '' }
         };
         setStatementEnrollmentConfig(defaultConfig);
       }

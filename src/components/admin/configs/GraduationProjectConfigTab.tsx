@@ -15,18 +15,11 @@ const GraduationProjectConfigTab: React.FC<GraduationProjectConfigTabProps> = ({
   const [newGradProjectFeature, setNewGradProjectFeature] = useState<string>('');
 
   useEffect(() => {
+    // لا نخترع إعدادات افتراضية فيها أرقام دفع حقيقية: لو فايربيز رجّع قيمة فاضية
+    // مؤقتًا (كاش عابر)، ده كان سبب رجوع رقم الدفع القديم من تلقاء نفسه بعد أي حفظ —
+    // وزرار الحفظ هنا ظاهر طول الوقت، فمش محتاج تعديل لإن الحفظ يحصل.
     const unsubscribe = subscribeToGraduationProjectConfig((config) => {
-      if (config) {
-        setGraduationProjectConfig(config);
-      } else {
-        const defaultConfig: GraduationProjectConfig = {
-          serviceName: 'مشروع التخرج',
-          prices: [{ id: '1', price: 2000 }],
-          features: ['إعداد خطة البحث كاملة', 'توفير المراجع والمصادر', 'التنسيق والطباعة'],
-          paymentMethods: { instaPay: '', cashWallet: '01050889591' }
-        };
-        setGraduationProjectConfig(defaultConfig);
-      }
+      setGraduationProjectConfig(config);
       setIsLoading(false);
     });
     return () => unsubscribe();
@@ -110,12 +103,18 @@ const GraduationProjectConfigTab: React.FC<GraduationProjectConfigTabProps> = ({
             type="button"
             onClick={handleSaveGraduationProjectConfig}
             className="save-button"
-            disabled={isSaving}
+            disabled={isSaving || !graduationProjectConfig}
           >
             <Save size={18} />
             {isSaving ? 'جاري الحفظ...' : 'حفظ الإعدادات'}
           </button>
         </div>
+
+        {!graduationProjectConfig && (
+          <p style={{ padding: '16px', color: '#b45309', background: '#fffbeb', border: '1px solid #fde68a', borderRadius: '8px' }}>
+            إعدادات مشروع التخرج لم تتحمّل من قاعدة البيانات. حاول تحديث الصفحة قبل الحفظ.
+          </p>
+        )}
 
         {graduationProjectConfig && (
           <div className="book-config-form">

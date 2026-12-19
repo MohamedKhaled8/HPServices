@@ -13,17 +13,11 @@ const StatementEnrollmentConfigTab: React.FC<StatementEnrollmentConfigTabProps> 
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
+    // لا نخترع إعدادات افتراضية فيها أرقام دفع حقيقية: لو فايربيز رجّع قيمة فاضية
+    // مؤقتًا (كاش عابر)، ده كان سبب رجوع رقم الدفع القديم من تلقاء نفسه بعد أي حفظ —
+    // وزرار الحفظ هنا ظاهر طول الوقت، فمش محتاج تعديل لإن الحفظ يحصل.
     const unsubscribe = subscribeToStatementEnrollmentConfig((config) => {
-      if (config) {
-        setStatementEnrollmentConfig(config);
-      } else {
-        const defaultConfig: StatementEnrollmentConfig = {
-          serviceName: 'التقديم علي افادة و اثبات قيد',
-          paymentAmount: 400,
-          paymentMethods: { instaPay: '', cashWallet: '01050889591' }
-        };
-        setStatementEnrollmentConfig(defaultConfig);
-      }
+      setStatementEnrollmentConfig(config);
       setIsLoading(false);
     });
     return () => unsubscribe();
@@ -59,12 +53,18 @@ const StatementEnrollmentConfigTab: React.FC<StatementEnrollmentConfigTabProps> 
             type="button"
             onClick={handleSaveStatementEnrollmentConfig}
             className="save-button"
-            disabled={isSaving}
+            disabled={isSaving || !statementEnrollmentConfig}
           >
             <Save size={18} />
             {isSaving ? 'جاري الحفظ...' : 'حفظ'}
           </button>
         </div>
+
+        {!statementEnrollmentConfig && (
+          <p style={{ padding: '16px', color: '#b45309', background: '#fffbeb', border: '1px solid #fde68a', borderRadius: '8px' }}>
+            إعدادات إفادة وإثبات القيد لم تتحمّل من قاعدة البيانات. حاول تحديث الصفحة قبل الحفظ.
+          </p>
+        )}
 
         {statementEnrollmentConfig && (
           <div className="book-config-form">

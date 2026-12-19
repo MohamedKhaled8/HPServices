@@ -154,7 +154,7 @@ const ServiceDetailsPage: React.FC<ServiceDetailsPageProps> = ({
                     setBookConfig({
                         serviceName: 'شحن الكتب الدراسية',
                         prices: { '1': 1750, '2': 3440, '3': 5160, '4': 6820, '5': 8450, '6': 10200, '7': 11885, '8': 13580, '9': 15210, '10': 16900 },
-                        paymentMethods: { instaPay: 'raoufpk97@instapay', cashWallet: '01050889591' }
+                        paymentMethods: { instaPay: '', cashWallet: '' }
                     });
                 }
             });
@@ -166,7 +166,7 @@ const ServiceDetailsPage: React.FC<ServiceDetailsPageProps> = ({
                 if (config) {
                     setFeesConfig(config);
                 } else {
-                    setFeesConfig({ prices: {}, paymentMethods: { instaPay: 'raoufpk97@instapay', cashWallet: '01050889591' } });
+                    setFeesConfig({ prices: {}, paymentMethods: { instaPay: '', cashWallet: '' } });
                 }
             });
             return unsub;
@@ -2097,9 +2097,6 @@ ${transferLine}تم التقديم علي خدمه ( ${serviceTitle} )
                             )}
                             <div className={`payment-methods ${(formAttempted && missingFieldNames.includes('paymentMethod')) ? 'error-border' : ''}`}>
                                 {service.paymentMethods && service.paymentMethods.length > 0 && service.paymentMethods.map(method => {
-                                    const dynamicFallbackInsta = feesConfig?.paymentMethods?.instaPay || bookConfig?.paymentMethods?.instaPay || '';
-                                    const dynamicFallbackCash = feesConfig?.paymentMethods?.cashWallet || bookConfig?.paymentMethods?.cashWallet || '01050889591';
-                                    const fallbackPaymentNumber = method === 'Vodafone' ? dynamicFallbackCash : dynamicFallbackInsta;
                                     const phoneNumber = getServicePaymentNumber(service.id, method, {
                                         '2': feesConfig?.paymentMethods || bookConfig?.paymentMethods,
                                         '3': bookConfig?.paymentMethods,
@@ -2112,7 +2109,7 @@ ${transferLine}تم التقديم علي خدمه ( ${serviceTitle} )
                                         '10': feesConfig?.paymentMethods || bookConfig?.paymentMethods,
                                         '11': digitalTransformationConfig?.paymentMethods || feesConfig?.paymentMethods,
                                         '12': statementEnrollmentConfig?.paymentMethods
-                                    }) || fallbackPaymentNumber;
+                                    });
 
                                     const mainTitle = method === 'Vodafone' ? 'فودافون كاش' : method === 'instaPay' ? 'انستا باي' : method;
                                     const displayIdentifier = phoneNumber;

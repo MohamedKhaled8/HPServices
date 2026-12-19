@@ -18,36 +18,11 @@ const CertificatesConfigTab: React.FC<CertificatesConfigTabProps> = ({ showAlert
   const [newCertificateDescription, setNewCertificateDescription] = useState<string>('');
 
   useEffect(() => {
+    // لا نخترع إعدادات افتراضية فيها أرقام دفع حقيقية: لو فايربيز رجّع قيمة فاضية
+    // مؤقتًا (كاش عابر)، ده كان سبب رجوع رقم الدفع القديم من تلقاء نفسه بعد أي حفظ —
+    // وزرار الحفظ هنا ظاهر طول الوقت، فمش محتاج تعديل لإن الحفظ يحصل.
     const unsubscribe = subscribeToCertificatesServiceConfig((config) => {
-      if (config) {
-        setCertificatesConfig(config);
-      } else {
-        const defaultConfig: CertificatesServiceConfig = {
-          certificates: [
-            { id: '1', name: 'شهادة تحول رقمي', price: 4000, imageUrl: '/certificat.jpeg', description: '' },
-            {
-              id: '2', name: 'شهادة الخدمة العامة', price: 5000, imageUrl: '/service.jpg',
-              description: 'شهادة الخدمة العامة\n\nتمكنا من التعاقد مع احدي المؤسسات للحصول علي شهادة اداء الخدمة العامة بكل سهوله و يسر دون عناء حيث انه يتطلب بعض الاجراءات الروتينية و من ثم الحصول علي الشهادة',
-              fields: [
-                { name: 'qualification_name', label: 'اسم المؤهل', type: 'text', required: true, placeholder: 'مثال: بكالوريوس تجارة / ليسانس اداب' },
-                { name: 'qualification_date', label: 'تاريخ الحصول علي البكالوريوس او الليسانس', type: 'date', required: true, placeholder: 'مثال: مارس 2022 / سبتمبر 2024' }
-              ]
-            },
-            { id: '3', name: 'شهادة محو الأمية', price: 5000, imageUrl: '/omaya.jpeg', description: 'شهادة محو اميه\n\nتمكنا من اجراء اختبارات محو اميه بشكل سليم و سهل في احد المراكز التي تسهل الحصول علي الشهادة و تيسير عمليه الامتحان علي الطالب للحصول علي الشهادة' },
-            {
-              id: '4', name: 'شهادة خبرة (معلم)', price: 5000, imageUrl: '/exprince.jpg',
-              description: 'شهادة خبرة ( معلم)\n\nتقدم احدي المدارس شهادة خبرة بناء علي التخصص و الوظيفه للحضول عليها خلال اشهر فقط من الاعتماد بالمدرسة',
-              fields: [
-                { name: 'work_start_date', label: 'سنة بداية العمل بالمدرسة', type: 'date' as const, required: true, placeholder: 'mm/dd/yyyy' },
-                { name: 'work_end_date', label: 'سنة نهاية العمل بالمدرسة', type: 'date' as const, required: true, placeholder: 'mm/dd/yyyy' },
-                { name: 'subject_specialization', label: 'تخصص مادة', type: 'text' as const, required: true, placeholder: 'مثال: عربي - علوم - رياضيات . الخ...' }
-              ]
-            }
-          ],
-          paymentMethods: { instaPay: '', cashWallet: '01050889591' }
-        };
-        setCertificatesConfig(defaultConfig);
-      }
+      setCertificatesConfig(config);
       setIsLoading(false);
     });
     return () => unsubscribe();
@@ -170,11 +145,17 @@ const CertificatesConfigTab: React.FC<CertificatesConfigTabProps> = ({ showAlert
       <div className="books-section">
         <div className="section-header">
           <h2>إعدادات خدمة الشهادات</h2>
-          <button type="button" onClick={handleSaveCertificatesConfig} className="save-button" disabled={isSaving}>
+          <button type="button" onClick={handleSaveCertificatesConfig} className="save-button" disabled={isSaving || !certificatesConfig}>
             <Save size={18} />
             {isSaving ? 'جاري الحفظ...' : 'حفظ'}
           </button>
         </div>
+
+        {!certificatesConfig && (
+          <p style={{ padding: '16px', color: '#b45309', background: '#fffbeb', border: '1px solid #fde68a', borderRadius: '8px' }}>
+            إعدادات الشهادات لم تتحمّل من قاعدة البيانات. حاول تحديث الصفحة قبل الحفظ.
+          </p>
+        )}
 
         {certificatesConfig && (
           <div className="book-config-form">

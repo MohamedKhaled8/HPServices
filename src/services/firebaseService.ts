@@ -5102,7 +5102,7 @@ export const updateFeesServiceConfig = async (config: FeesServiceConfig): Promis
         ...config,
         updatedAt: serverTimestamp()
       },
-      { merge: false }
+      { merge: true }
     );
   } catch (error: any) {
     throw new Error(error.message || 'حدث خطأ أثناء تحديث إعدادات المصروفات');

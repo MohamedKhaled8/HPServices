@@ -16,12 +16,10 @@ const FeesConfigTab: React.FC<FeesConfigTabProps> = ({ showAlert }) => {
   const [newFeeAmount, setNewFeeAmount] = useState<string>('');
 
   useEffect(() => {
+    // لا نخترع إعدادات افتراضية فيها أرقام دفع حقيقية: لو فايربيز رجّع قيمة فاضية
+    // مؤقتًا (كاش عابر)، ده كان سبب رجوع رقم الدفع القديم من تلقاء نفسه بعد أي حفظ.
     const unsubscribe = subscribeToFeesServiceConfig((config) => {
-      if (config) {
-        setFeesConfig(config);
-      } else {
-        setFeesConfig({ prices: {}, paymentMethods: { instaPay: '', cashWallet: '01050889591' } });
-      }
+      setFeesConfig(config);
       setIsLoading(false);
     });
     return () => unsubscribe();
@@ -84,7 +82,7 @@ const FeesConfigTab: React.FC<FeesConfigTabProps> = ({ showAlert }) => {
           <h2>مصروفات السنة الدراسية للدبلومة</h2>
           <div className="edit-actions">
             {!isEditingFees ? (
-              <button type="button" onClick={() => setIsEditingFees(true)} className="edit-button">
+              <button type="button" onClick={() => setIsEditingFees(true)} className="edit-button" disabled={!feesConfig}>
                 <Edit2 size={18} />
                 تعديل
               </button>
@@ -102,6 +100,12 @@ const FeesConfigTab: React.FC<FeesConfigTabProps> = ({ showAlert }) => {
             )}
           </div>
         </div>
+
+        {!feesConfig && (
+          <p style={{ padding: '16px', color: '#b45309', background: '#fffbeb', border: '1px solid #fde68a', borderRadius: '8px' }}>
+            إعدادات المصروفات لم تتحمّل من قاعدة البيانات. حاول تحديث الصفحة قبل الحفظ.
+          </p>
+        )}
 
         {feesConfig && (
           <div className="book-config-form">

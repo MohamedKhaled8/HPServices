@@ -19,11 +19,11 @@ export const useAssignmentsConfig = ({
   const [assignmentsConfig, setAssignmentsConfig] = useState<AssignmentsServiceConfig>({
     serviceName: 'حل وتسليم تكليفات',
     assignments: [],
-    paymentMethods: {
-      instaPay: 'raoufpk97@instapay',
-      cashWallet: '01050889591'
-    }
+    paymentMethods: { instaPay: '', cashWallet: '' }
   });
+  // Until the stored settings arrive, any save would overwrite them with the placeholder above
+  // (payment numbers and the whole assignments list), so every save waits for this.
+  const [isLoaded, setIsLoaded] = useState(false);
   const [newAssignmentName, setNewAssignmentName] = useState<string>('');
   const [newAssignmentPrice, setNewAssignmentPrice] = useState<string>('');
   const [editingAssignmentId, setEditingAssignmentId] = useState<string | null>(null);
@@ -38,6 +38,7 @@ export const useAssignmentsConfig = ({
         const config = await getAssignmentsServiceConfig();
         if (config) {
           setAssignmentsConfig(config);
+          setIsLoaded(true);
         }
       } catch (error) {
         console.error('Error loading assignments config:', error);
@@ -46,8 +47,14 @@ export const useAssignmentsConfig = ({
     loadAssignmentsConfig();
   }, []);
 
+  const notLoaded = () => {
+    if (isLoaded) return false;
+    setAssignmentsMessage('إعدادات التكليفات لم تتحمّل من قاعدة البيانات. حدّث الصفحة وحاول تاني.');
+    return true;
+  };
+
   const handleSaveAssignmentsConfig = async () => {
-    if (!assignmentsConfig || isSaving) return;
+    if (!assignmentsConfig || isSaving || notLoaded()) return;
     setIsSaving(true);
     try {
       await updateAssignmentsServiceConfig(assignmentsConfig);
@@ -61,7 +68,7 @@ export const useAssignmentsConfig = ({
   };
 
   const handleAddAssignment = async () => {
-    if (!newAssignmentName.trim() || !newAssignmentPrice || !assignmentsConfig) return;
+    if (!newAssignmentName.trim() || !newAssignmentPrice || !assignmentsConfig || notLoaded()) return;
     const price = parseFloat(newAssignmentPrice);
     if (isNaN(price) || price <= 0) {
       setAssignmentsMessage('يرجى إدخال سعر صحيح');
@@ -98,7 +105,7 @@ export const useAssignmentsConfig = ({
   };
 
   const handleRemoveAssignment = async (id: string) => {
-    if (!assignmentsConfig) return;
+    if (!assignmentsConfig || notLoaded()) return;
     const target = assignmentsConfig.assignments.find(a => a.id === id);
     if (!window.confirm(`هل أنت متأكد من حذف تكليف "${target?.name || ''}"؟`)) return;
 
@@ -134,7 +141,7 @@ export const useAssignmentsConfig = ({
   };
 
   const handleSaveEditAssignment = async () => {
-    if (!editingAssignmentId || !assignmentsConfig) return;
+    if (!editingAssignmentId || !assignmentsConfig || notLoaded()) return;
     if (!editAssignmentName.trim()) {
       setAssignmentsMessage('يرجى إدخال اسم التكليف');
       return;
