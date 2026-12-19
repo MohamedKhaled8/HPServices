@@ -38,6 +38,7 @@ import { useRequestsStats } from './useRequestsStats';
 import { useHybridRequestsPagination } from './useHybridRequestsPagination';
 import { type RequestStatusFilter } from '../utils/requestsPaginationCore';
 import { collectMissingStudentIds } from '../utils/studentLookup';
+import { syncFinalReviewEntitlements } from '../modules/finalReviewVideos/infrastructure/videoAccessClient';
 import { executeAutoFixPlaceholderOrders } from '../services/adminAutoFixService';
 
 interface UseAdminDashboardOptions {
@@ -201,6 +202,9 @@ export function useAdminDashboard({ onBack }: UseAdminDashboardOptions = {}) {
         return;
       }
       setIsLoading(false);
+      // Fill the Final Review subscription backup once from every approved request
+      // (the server skips this after the first run), so videos survive a Firestore outage.
+      syncFinalReviewEntitlements();
     };
 
     checkAdmin();

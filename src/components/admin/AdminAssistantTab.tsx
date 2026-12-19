@@ -22,6 +22,8 @@ import {
 import { SERVICES } from '../../constants/services';
 import { ServiceRequest, StudentData, ServiceRequestWorkflowStatus } from '../../types';
 import { searchStudent, updateServiceRequestStatus } from '../../services/firebaseService';
+import { syncFinalReviewEntitlements } from '../../modules/finalReviewVideos/infrastructure/videoAccessClient';
+import { FINAL_REVIEW_SERVICE_ID } from '../../modules/finalReviewVideos/domain/constants';
 import '../../styles/AdminAssistantTab.css';
 
 interface AdminAssistantTabProps {
@@ -160,6 +162,7 @@ export const AdminAssistantTab: React.FC<AdminAssistantTabProps> = ({
     setUpdatingRequestId(req.id);
     try {
       await updateServiceRequestStatus(req.id, newStatus, req.serviceId, req.status);
+      if (String(req.serviceId) === FINAL_REVIEW_SERVICE_ID) syncFinalReviewEntitlements([req.studentId]);
       showAlert('تم تحديث حالة الطلب', 'تمت المعالجة بنجاح وتحديث البيانات', 'success');
 
       // Update in message history state

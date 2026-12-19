@@ -34,7 +34,7 @@ export interface IFinalReviewVideosRepository {
     videoId: string,
     patch: Partial<Pick<FinalReviewVideoCatalogItem, 'title' | 'description' | 'isPublished' | 'isPublic' | 'order' | 'groupFolder'>>
   ): Promise<void>;
-  subscribeFolders(onUpdate: (folders: string[]) => void): () => void;
+  subscribeFolders(onUpdate: (folders: string[]) => void, onError?: (error: Error) => void): () => void;
   createFolder(folderName: string): Promise<void>;
   renameFolder(oldName: string, newName: string): Promise<void>;
   deleteFolder(folderName: string): Promise<void>;
@@ -201,7 +201,10 @@ export class FirestoreFinalReviewVideosRepository implements IFinalReviewVideosR
     ]);
   }
 
-  public subscribeFolders(onUpdate: (folders: string[]) => void): () => void {
+  public subscribeFolders(
+    onUpdate: (folders: string[]) => void,
+    onError?: (error: Error) => void
+  ): () => void {
     return onSnapshot(
       this.getCatalogDocRef(),
       (snap) => {
@@ -215,7 +218,8 @@ export class FirestoreFinalReviewVideosRepository implements IFinalReviewVideosR
           : [];
         onUpdate(list);
       },
-      () => onUpdate([])
+      // On an error keep the folders already shown (from a saved copy or the server).
+      (err) => onError?.(err instanceof Error ? err : new Error(String(err)))
     );
   }
 

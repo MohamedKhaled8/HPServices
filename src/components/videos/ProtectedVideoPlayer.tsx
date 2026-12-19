@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { AlertCircle, Loader2, ShieldAlert } from 'lucide-react';
 import { requestFinalReviewVideoPlayback } from '../../modules/finalReviewVideos/infrastructure/videoAccessClient';
 import { getStaticPublicDriveId } from '../../modules/finalReviewVideos/domain/staticPublicVideos';
@@ -34,6 +34,29 @@ const ProtectedVideoPlayer: React.FC<ProtectedVideoPlayerProps> = ({
   const [useDrivePreviewFallback, setUseDrivePreviewFallback] = useState<boolean>(false);
   const [privacyBlur, setPrivacyBlur] = useState<boolean>(false);
   const staticPublicDriveId = getStaticPublicDriveId(videoId);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const resumeRef = useRef<{ time: number; play: boolean } | null>(null);
+  const lastRecoveryAtRef = useRef<number>(0);
+
+  // A chunk failed mid-watch (expired ticket, dropped connection): get a fresh stream
+  // ticket and continue from the same second. At most once a minute, so a broken file
+  // still shows the error instead of retrying forever.
+  const recoverStream = (): boolean => {
+    const el = videoRef.current;
+    if (!el || Date.now() - lastRecoveryAtRef.current < 60_000) return false;
+    lastRecoveryAtRef.current = Date.now();
+    resumeRef.current = { time: el.currentTime || 0, play: !el.paused };
+    requestFinalReviewVideoPlayback(videoId)
+      .then((res) => {
+        if (res.authorized && res.streamUrl) {
+          setStreamUrl(res.streamUrl);
+        } else {
+          setError(toErrorMessage(res.reason, 'غير مصرح لك بتشغيل هذا الفيديو.'));
+        }
+      })
+      .catch(() => setError('تعذر تحميل بث الفيديو. تأكد من صلاحية الملف أو أعد المحاولة.'));
+    return true;
+  };
   const [watermarkPos, setWatermarkPos] = useState<{ top: string; left: string }>({
     top: '12%',
     left: '10%',
@@ -45,6 +68,8 @@ const ProtectedVideoPlayer: React.FC<ProtectedVideoPlayerProps> = ({
     setError(null);
     setStreamUrl(null);
     setUseDrivePreviewFallback(false);
+    resumeRef.current = null;
+    lastRecoveryAtRef.current = 0;
 
     requestFinalReviewVideoPlayback(videoId, controller.signal)
       .then((res) => {
@@ -185,8 +210,16 @@ const ProtectedVideoPlayer: React.FC<ProtectedVideoPlayerProps> = ({
         </>
       ) : (
         <video
+          ref={videoRef}
           className="frv-player-video"
           src={streamUrl || undefined}
+          onLoadedMetadata={(e) => {
+            const resume = resumeRef.current;
+            if (!resume) return;
+            resumeRef.current = null;
+            e.currentTarget.currentTime = resume.time;
+            if (resume.play) void e.currentTarget.play().catch(() => {});
+          }}
           controls
           controlsList="nodownload"
           disablePictureInPicture
@@ -198,7 +231,7 @@ const ProtectedVideoPlayer: React.FC<ProtectedVideoPlayerProps> = ({
           onError={() => {
             if (staticPublicDriveId) {
               setUseDrivePreviewFallback(true);
-            } else {
+            } else if (!recoverStream()) {
               setError('تعذر تحميل بث الفيديو. تأكد من صلاحية الملف أو أعد المحاولة.');
             }
           }}

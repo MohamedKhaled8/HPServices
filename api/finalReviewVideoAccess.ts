@@ -13,12 +13,16 @@ import {
 const FINAL_REVIEW_SERVICE_ID = '8';
 const FINAL_REVIEW_SOURCES_COLLECTION = 'finalReviewVideoSources';
 const FINAL_REVIEW_VIDEOS_FOLDER_NAME = 'فيديوز';
-const STREAM_TOKEN_TTL_MS = 15 * 60 * 1000; // 15 minutes
+// Long enough for a whole lecture: every 2 MB chunk is checked against it, so a short
+// ticket cut videos off mid-watch. The player also asks for a new one if a chunk fails.
+const STREAM_TOKEN_TTL_MS = 3 * 60 * 60 * 1000; // 3 hours
 const DEFAULT_FIREBASE_PROJECT_ID = 'hpservices-29a44';
 const VIDEO_SOURCE_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
 const ENTITLEMENT_CACHE_TTL_MS = 60 * 1000; // 60 seconds
 const RTDB_CACHE_PREFIX = 'finalReview_cache';
-const RTDB_ENTITLEMENT_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours fallback when Firestore quota is exhausted
+// Bump to fill the entitlement backup again from every approved Final Review request.
+const ENTITLEMENTS_BACKFILL_VERSION = 1;
+const RTDB_KEY_RE = /^[^.#$[\]/]{1,128}$/;
 
 /** Static public Final Review videos (`videoId -> driveFileId`) that bypass Firestore completely. */
 const STATIC_PUBLIC_DRIVE_SOURCES: Record<string, string> = {
@@ -55,8 +59,8 @@ async function readRtdbEntitlement(
       isApprovedSubscriber?: boolean;
       updatedAt?: number;
     } | null;
-    if (!val || typeof val.updatedAt !== 'number') return null;
-    if (Date.now() - val.updatedAt > RTDB_ENTITLEMENT_TTL_MS) return null;
+    // Kept current on every Firestore check and on every admin approval, so it does not expire.
+    if (!val) return null;
     return {
       isAdmin: Boolean(val.isAdmin),
       isApprovedSubscriber: Boolean(val.isApprovedSubscriber),
@@ -71,11 +75,15 @@ async function writeRtdbEntitlement(
   isAdmin: boolean,
   isApprovedSubscriber: boolean
 ): Promise<void> {
-  if (!isAdmin && !isApprovedSubscriber) return;
+  if (!RTDB_KEY_RE.test(uid)) return;
   try {
-    await getTelemetryDb()
-      .ref(`${RTDB_CACHE_PREFIX}/entitlements/${uid}`)
-      .set({ isAdmin, isApprovedSubscriber, updatedAt: Date.now() });
+    const entRef = getTelemetryDb().ref(`${RTDB_CACHE_PREFIX}/entitlements/${uid}`);
+    // Mirror revocations too, so the backup never unlocks someone Firestore no longer allows.
+    if (!isAdmin && !isApprovedSubscriber) {
+      await entRef.remove();
+      return;
+    }
+    await entRef.set({ isAdmin, isApprovedSubscriber, updatedAt: Date.now() });
   } catch {
     // non-fatal cache write
   }
@@ -103,6 +111,45 @@ async function writeRtdbPublicMap(
     await getTelemetryDb().ref(`${RTDB_CACHE_PREFIX}/publicVideos`).set(map);
   } catch {
     // non-fatal cache write
+  }
+}
+
+interface StudentCatalogSnapshot {
+  items: Array<Record<string, unknown>>;
+  folders: string[];
+}
+
+/** The student-safe part of `config/finalReviewVideos` (it holds no Drive file IDs). */
+function toStudentCatalog(data: Record<string, unknown> | undefined): StudentCatalogSnapshot {
+  const rawItems = Array.isArray(data?.items) ? (data!.items as Array<Record<string, unknown>>) : [];
+  const items = rawItems.filter(
+    (item) => item && String(item.serviceId || '') === FINAL_REVIEW_SERVICE_ID && item.isPublished !== false
+  );
+  const folders = Array.isArray(data?.folders)
+    ? Array.from(new Set((data!.folders as unknown[]).map((f) => String(f || '').trim()).filter(Boolean)))
+    : [];
+  return { items, folders };
+}
+
+async function writeRtdbCatalog(snapshot: StudentCatalogSnapshot): Promise<void> {
+  try {
+    await getTelemetryDb()
+      .ref(`${RTDB_CACHE_PREFIX}/catalog`)
+      .set({ json: JSON.stringify(snapshot), updatedAt: Date.now() });
+  } catch {
+    // non-fatal cache write
+  }
+}
+
+async function readRtdbCatalog(): Promise<StudentCatalogSnapshot | null> {
+  try {
+    const snap = await getTelemetryDb().ref(`${RTDB_CACHE_PREFIX}/catalog`).get();
+    const val = snap.val() as { json?: string } | null;
+    if (!val?.json) return null;
+    const parsed = JSON.parse(val.json) as StudentCatalogSnapshot;
+    return Array.isArray(parsed?.items) ? parsed : null;
+  } catch {
+    return null;
   }
 }
 
@@ -362,7 +409,18 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const authHeader = String(req.headers.authorization || '');
     const idToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
 
-    const body = (req.body || {}) as { videoId?: string; serviceId?: string };
+    const body = (req.body || {}) as {
+      videoId?: string;
+      serviceId?: string;
+      action?: string;
+      studentIds?: unknown;
+      force?: boolean;
+    };
+    const action = sanitizeText(body.action, 32);
+    if (action === 'catalog') return await handleCatalogAction(res);
+    if (action === 'status') return await handleStatusAction(idToken, res);
+    if (action === 'syncEntitlements') return await handleSyncEntitlementsAction(idToken, body, res);
+
     const videoId = sanitizeText(body.videoId, 128);
     const serviceId = sanitizeText(body.serviceId, 32);
 
@@ -427,6 +485,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
               item?.isPublic === true
           );
           void writeRtdbPublicMap(items);
+          void writeRtdbCatalog(toStudentCatalog(catalogSnap.data()));
         }
       } catch (catErr) {
         if (isFirestoreQuotaError(catErr)) {
@@ -646,4 +705,103 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       ...(isLocalOrDev ? { detail: errMsg } : {}),
     });
   }
+}
+
+/** Video list for students whose own Firestore read failed: Firestore first, then the backup. */
+async function handleCatalogAction(res: VercelResponse) {
+  let snapshot: StudentCatalogSnapshot | null = null;
+  try {
+    initTelemetryFirebaseAdmin();
+    const snap = await getFirestore().collection('config').doc('finalReviewVideos').get();
+    snapshot = toStudentCatalog(snap.exists ? snap.data() : undefined);
+    if (snap.exists) void writeRtdbCatalog(snapshot);
+  } catch (err) {
+    console.warn(
+      '[finalReviewVideoAccess] catalog via Firestore failed, using backup:',
+      err instanceof Error ? err.message : String(err)
+    );
+  }
+  if (!snapshot) snapshot = await readRtdbCatalog();
+  if (!snapshot) {
+    return res.status(503).json({ error: 'تعذر تحميل قائمة الفيديوهات مؤقتاً.' });
+  }
+  return res.status(200).json(snapshot);
+}
+
+/**
+ * Whether the signed-in student is an approved subscriber, read from the backup only so it
+ * costs no Firestore reads. It only unlocks the page; every play is still checked in full.
+ */
+async function handleStatusAction(idToken: string, res: VercelResponse) {
+  if (!idToken) return res.status(401).json({ isApprovedSubscriber: false });
+  try {
+    initTelemetryFirebaseAdmin();
+    const decoded = await getAuth().verifyIdToken(idToken);
+    const ent = await readRtdbEntitlement(decoded.uid);
+    return res.status(200).json({ isApprovedSubscriber: Boolean(ent?.isAdmin || ent?.isApprovedSubscriber) });
+  } catch {
+    return res.status(200).json({ isApprovedSubscriber: false });
+  }
+}
+
+/**
+ * Admin only. With `studentIds`: re-reads those students' Final Review requests and updates the
+ * backup (after an approval, a status change or a delete). Without: fills the backup once from
+ * every approved request, then skips until ENTITLEMENTS_BACKFILL_VERSION is bumped.
+ */
+async function handleSyncEntitlementsAction(
+  idToken: string,
+  body: { studentIds?: unknown; force?: boolean },
+  res: VercelResponse
+) {
+  if (!idToken) return res.status(401).json({ error: 'Unauthorized' });
+  initTelemetryFirebaseAdmin();
+  let callerUid = '';
+  try {
+    callerUid = (await getAuth().verifyIdToken(idToken)).uid;
+  } catch {
+    return res.status(401).json({ error: 'Unauthorized' });
+  }
+  const db = getFirestore();
+  if (!(await db.collection('admins').doc(callerUid).get()).exists) {
+    return res.status(403).json({ error: 'Forbidden' });
+  }
+
+  const requests = db.collection(`serviceRequests_${FINAL_REVIEW_SERVICE_ID}`);
+  const studentIds = Array.isArray(body.studentIds)
+    ? Array.from(
+        new Set(body.studentIds.map((id) => sanitizeText(id, 128)).filter((id) => RTDB_KEY_RE.test(id)))
+      ).slice(0, 50)
+    : [];
+
+  if (studentIds.length > 0) {
+    for (let i = 0; i < studentIds.length; i += 10) {
+      const chunk = studentIds.slice(i, i + 10);
+      const snap = await requests.where('studentId', 'in', chunk).get();
+      const approved = new Set(
+        snap.docs
+          .filter((d) => isApprovedStatusValue(d.data()?.status))
+          .map((d) => String(d.data()?.studentId || ''))
+      );
+      await Promise.all(chunk.map((id) => writeRtdbEntitlement(id, false, approved.has(id))));
+    }
+    return res.status(200).json({ synced: studentIds.length });
+  }
+
+  const metaRef = getTelemetryDb().ref(`${RTDB_CACHE_PREFIX}/meta/entitlementsBackfillVersion`);
+  if (!body.force && (await metaRef.get()).val() === ENTITLEMENTS_BACKFILL_VERSION) {
+    return res.status(200).json({ skipped: true });
+  }
+  const snap = await requests.where('status', 'in', ['completed', 'approved']).get();
+  const now = Date.now();
+  const updates: Record<string, { isAdmin: boolean; isApprovedSubscriber: boolean; updatedAt: number }> = {};
+  for (const d of snap.docs) {
+    const id = String(d.data()?.studentId || '');
+    if (RTDB_KEY_RE.test(id)) updates[id] = { isAdmin: false, isApprovedSubscriber: true, updatedAt: now };
+  }
+  if (Object.keys(updates).length > 0) {
+    await getTelemetryDb().ref(`${RTDB_CACHE_PREFIX}/entitlements`).update(updates);
+  }
+  await metaRef.set(ENTITLEMENTS_BACKFILL_VERSION);
+  return res.status(200).json({ backfilled: Object.keys(updates).length });
 }

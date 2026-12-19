@@ -20,6 +20,8 @@ import AdminRequestsPaginationBar from './AdminRequestsPaginationBar';
 import { useRequestsSearch } from '../../../hooks/useRequestsSearch';
 import { updateSearchCacheItem, removeSearchCacheItem } from '../../../services/requestsSearchService';
 import { loadStoredStats } from '../../../services/requestsStatsService';
+import { syncFinalReviewEntitlements } from '../../../modules/finalReviewVideos/infrastructure/videoAccessClient';
+import { FINAL_REVIEW_SERVICE_ID } from '../../../modules/finalReviewVideos/domain/constants';
 import {
   mergeAndDeduplicateRequests,
   sortRequestsByPriorityAndDate,
@@ -822,6 +824,7 @@ export const AdminRequestsTab: React.FC<AdminRequestsTabProps> = ({
         handledByCuit = outcome === 'done';
       }
       await updateServiceRequestStatus(requestId, status, serviceId, request?.status);
+      if (String(serviceId) === FINAL_REVIEW_SERVICE_ID) syncFinalReviewEntitlements([request?.studentId]);
       updateLocalRequest?.(requestId, { status });
       updateSearchCacheItem({ id: requestId, status, serviceId } as ServiceRequest);
       let studentName = '';
@@ -1228,6 +1231,7 @@ export const AdminRequestsTab: React.FC<AdminRequestsTabProps> = ({
     try {
       const request = findKnownRequest(requestId);
       await deleteServiceRequest(requestId, serviceId, request?.status);
+      if (String(serviceId) === FINAL_REVIEW_SERVICE_ID) syncFinalReviewEntitlements([request?.studentId]);
       deleteLocalRequest?.(requestId);
       removeSearchCacheItem(requestId, serviceId);
       setToastState({ message: 'تم حذف الطلب بنجاح', type: 'success' });
@@ -1335,6 +1339,10 @@ export const AdminRequestsTab: React.FC<AdminRequestsTabProps> = ({
     setBulkActionProgress(null);
     setSelectedRequestKeys(new Set());
     setLastSelectedRequestRowIndex(null);
+    const finalReviewStudentIds = reqsToProcess
+      .filter((r) => String(r.serviceId) === FINAL_REVIEW_SERVICE_ID)
+      .map((r) => r.studentId);
+    if (finalReviewStudentIds.length > 0) syncFinalReviewEntitlements(finalReviewStudentIds);
 
     if (failCount === 0) {
       setToastState({

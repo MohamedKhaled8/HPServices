@@ -5,6 +5,7 @@ import {
   filterPublishedFinalReviewVideos,
   getLockedVideoOverlayMessage,
   isFinalReviewServiceScope,
+  applyServerEntitlement,
 } from './accessPolicy.ts';
 import {
   FINAL_REVIEW_AWAITING_APPROVAL_MESSAGE,
@@ -136,4 +137,28 @@ test('filterPublishedFinalReviewVideos: keeps only published serviceId 8 items',
   const filtered = filterPublishedFinalReviewVideos(items);
   assert.equal(filtered.length, 1);
   assert.equal(filtered[0].id, 'v1');
+});
+
+test('applyServerEntitlement: a server-confirmed subscription unlocks a student whose requests did not load', () => {
+  const locked = evaluateFinalReviewVideoAccess({
+    serviceId: FINAL_REVIEW_SERVICE_ID,
+    isAuthenticated: true,
+    isAdmin: false,
+    serviceRequests: [],
+  });
+  assert.equal(locked.isUnlocked, false);
+
+  const unlocked = applyServerEntitlement(locked, true);
+  assert.equal(unlocked.isUnlocked, true);
+  assert.equal(unlocked.reason, 'unlocked_approved');
+
+  // No confirmation, or not logged in: unchanged.
+  assert.equal(applyServerEntitlement(locked, false), locked);
+  const anonymous = evaluateFinalReviewVideoAccess({
+    serviceId: FINAL_REVIEW_SERVICE_ID,
+    isAuthenticated: false,
+    isAdmin: false,
+    serviceRequests: [],
+  });
+  assert.equal(applyServerEntitlement(anonymous, true), anonymous);
 });

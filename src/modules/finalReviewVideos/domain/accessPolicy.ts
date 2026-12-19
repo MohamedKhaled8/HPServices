@@ -122,6 +122,26 @@ export function evaluateFinalReviewVideoAccess(
   };
 }
 
+/**
+ * The student's requests come from Firestore and arrive empty when its quota is used up.
+ * A subscription the server confirmed from its backup then unlocks the page; playback
+ * itself is still checked by the server on every play.
+ */
+export function applyServerEntitlement(
+  evaluation: FinalReviewAccessEvaluation,
+  serverConfirmedApproved: boolean
+): FinalReviewAccessEvaluation {
+  if (!serverConfirmedApproved || evaluation.isUnlocked || !evaluation.isAuthenticated) return evaluation;
+  if (evaluation.reason === 'wrong_service') return evaluation;
+  return {
+    ...evaluation,
+    hasSubscription: true,
+    isApproved: true,
+    isUnlocked: true,
+    reason: 'unlocked_approved',
+  };
+}
+
 export function getLockedVideoOverlayMessage(
   evaluation: FinalReviewAccessEvaluation
 ): string {
