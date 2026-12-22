@@ -4,7 +4,8 @@ import {
   getDigitalTransformationCodesByStudent,
   saveDigitalTransformationCode
 } from '../services/firebaseService';
-import { cuitRequestSpec, reusableCuitAccount } from '../modules/digitalTransformation/domain/cuitApplication';
+import { cuitRequestSpec, reusableCuitAccount, usableFawryCode } from '../modules/digitalTransformation/domain/cuitApplication';
+import { ownCuitAccount } from '../modules/digitalTransformation/domain/ownAccount';
 import {
   automationApiMissingMessage,
   getAutomationApiBaseUrl,
@@ -23,6 +24,10 @@ export interface CuitRecord {
   cuitAppointments?: string[];
   cuitBookedAt?: string;
   fawryCode?: string;
+  /** Fawry drops an unpaid code after a few hours; after this time a new one is issued. */
+  fawryCodeExpiresAt?: string;
+  /** What the student pays at Fawry, with its fee, e.g. "928.36". */
+  fawryAmount?: string;
 }
 
 const STEP_TIMEOUT_MS = 480_000;
@@ -71,7 +76,7 @@ export const getCuitRecord = (requestId: string): Promise<CuitRecord | null> =>
   getDigitalTransformationCodeByRequest(requestId);
 
 /**
- * Registers the student (or reuses the account from their earlier request), places the request and books
+ * Registers the student (or uses their own account, or the one from their earlier request), places the request and books
  * the exam dates. Every result is saved before the next step starts, so running it again after a failure
  * continues with the same mailbox, account and site request.
  */
@@ -103,8 +108,15 @@ export function applyOnCuit(
     };
 
     if (record.cuitBookedAt) return record.cuitAppointments || [];
-    const spec = cuitRequestSpec(rd);
+    const own = ownCuitAccount(rd);
+    const spec = { ...cuitRequestSpec(rd), ownAccount: Boolean(own) };
+    // Read again on every try until the request is placed, so a corrected email or code is picked up.
+    if (own && !record.cuitRequestId) {
+      onProgress('الطالب عنده حساب على المنصة، هندخل بيه ونشوف ناقصه إيه…');
+      await save(own);
+    }
     if (!record.cuitAccessCode && request.studentId) {
+      onProgress('بنشوف الطالب متسجل عندنا قبل كده ولا لأ…');
       const account = reusableCuitAccount(await getDigitalTransformationCodesByStudent(request.studentId), requestId);
       if (account) {
         onProgress('الطالب عنده حساب على موقع التحول الرقمي، هندخل بيه…');
@@ -114,7 +126,7 @@ export function applyOnCuit(
     // A reused account may have no mailbox password; it logs in with its access code and needs no mailbox.
     // The server returns the saved mailbox if it still receives mail, and a new one if its domain has stopped.
     if (!record.cuitAccessCode) {
-      onProgress('جاري تجهيز إيميل الطالب…');
+      onProgress('الطالب جديد، جاري تجهيز إيميل له…');
       const box = await callStep<{ email: string; mailPassword: string }>('mailbox', requestId, {
         email: record.cuitEmail,
         mailPassword: record.cuitMailPassword
@@ -132,7 +144,7 @@ export function applyOnCuit(
     }
     const login = { email: record.cuitEmail, accessCode: record.cuitAccessCode };
     if (!record.cuitRequestId) {
-      onProgress(spec.retakeModules ? 'جاري تقديم طلب إعادة المواد…' : 'جاري اختيار الاختبارات وتقديم الطلب…');
+      onProgress(spec.retakeModules ? 'جاري تقديم طلب إعادة المواد…' : 'الحساب جاهز، بندخل بالإيميل والكود ونقدّم على الاختبارات…');
       const { siteRequestId } = await callStep<{ siteRequestId: string }>('request', requestId, { ...login, ...spec });
       await save({ cuitRequestId: siteRequestId });
     }
@@ -151,15 +163,28 @@ export function applyOnCuit(
 export function fetchCuitPaymentCode(
   requestId: string,
   record: CuitRecord
-): Promise<{ code: string; siteStatus: string }> {
+): Promise<{ code: string; siteStatus: string; expiresAt?: string; amount?: string }> {
   return once(requestId, async () => {
-    if (record.fawryCode) return { code: record.fawryCode, siteStatus: '' };
-    const { paymentCode, siteStatus } = await callStep<{ paymentCode: string; siteStatus: string }>('payment', requestId, {
+    const saved = usableFawryCode(record);
+    if (saved) return { code: saved, siteStatus: '', expiresAt: record.fawryCodeExpiresAt, amount: record.fawryAmount };
+    const { paymentCode, siteStatus, expiresAt = '', amount = '' } = await callStep<{
+      paymentCode: string;
+      siteStatus: string;
+      expiresAt?: string;
+      amount?: string;
+    }>('payment', requestId, {
       email: record.cuitEmail,
       accessCode: record.cuitAccessCode,
       siteRequestId: record.cuitRequestId
     });
-    if (paymentCode) await saveDigitalTransformationCode({ requestId, fawryCode: paymentCode });
-    return { code: paymentCode, siteStatus };
+    if (paymentCode) {
+      await saveDigitalTransformationCode({
+        requestId,
+        fawryCode: paymentCode,
+        fawryCodeExpiresAt: expiresAt,
+        fawryAmount: amount
+      });
+    }
+    return { code: paymentCode, siteStatus, expiresAt, amount };
   });
 }

@@ -120,14 +120,20 @@ function siteRequestIdFrom(text) {
 
 /**
  * What to do with the student's existing requests on the site before adding one.
- * rows: [{ id, type, canBook }] where canBook means the site still offers "حجز موعد".
+ * rows: [{ id, type, canBook, pay }] where canBook means the site still offers "حجز موعد" and pay is its fees page.
+ * ownAccount: the student made the account themself, so a booked request of theirs is finished, not refused.
  * Returns { resumeId } to finish an unbooked request of the same type, { add: true }, or { error }.
  */
-function planNewRequest(rows, retake) {
+function planNewRequest(rows, retake, ownAccount = false) {
     const wanted = normalizeArabic(retake ? SERVICE_TYPES.retake : SERVICE_TYPES.exam);
     const sameType = (rows || []).filter((r) => normalizeArabic(r.type) === wanted);
     const open = sameType.find((r) => r.canBook);
     if (open) return { resumeId: open.id };
+    // The student started this one alone: carry on from their newest request that is still waiting for payment.
+    if (ownAccount) {
+        const started = sameType.filter((r) => r.pay).sort((a, b) => Number(b.id) - Number(a.id))[0];
+        if (started) return { resumeId: started.id };
+    }
     if (!retake && sameType.length) {
         return { error: 'الطالب عنده طلب "اختبار فقط" على موقع التحول الرقمي بالفعل، فلم أضف طلبًا تانيًا.' };
     }
@@ -154,6 +160,9 @@ const htmlToText = (html) =>
         .replace(/\s+/g, ' ')
         .trim();
 
+/** The site refuses a second account for the same national ID ("هذا الرقم القومي ... مستخدم بالفعل"). */
+const isAlreadyRegistered = (siteMessage) => /الرقم القومي[^.]*مستخدم بالفعل/.test(normalizeArabic(siteMessage));
+
 /** A 7-13 digit number that the page itself labels as the payment code; '' when there is none. */
 function findPaymentCode(text) {
     const m = normalizeArabic(text).match(
@@ -162,8 +171,22 @@ function findPaymentCode(text) {
     return m ? m[1] : '';
 }
 
+/** The exam dates already booked, from the text of the request's fees page. */
+function bookedDates(text) {
+    const matches = normalizeArabic(text).matchAll(/موعد اختبار[^\d]{0,80}(\d{1,2} \S+ 20\d{2})/g);
+    return [...matches].map((m) => parseArabicDate(m[1])).filter(Boolean);
+}
+
+/** When a Fawry code runs out, from its page's "Code will expire after 8 Hour(s)"; 8 hours when it says nothing. */
+function fawryExpiry(text, now = Date.now()) {
+    const m = String(text || '').match(/(\d+)\s*(minute|hour|day)/i);
+    const unit = { minute: 60000, hour: 3600000, day: 86400000 }[m ? m[2].toLowerCase() : 'hour'];
+    return new Date(now + (m ? Number(m[1]) : 8) * unit).toISOString();
+}
+
 module.exports = {
-    findPaymentCode, hasMailRecords, htmlToText, SERVICE_TYPES, requestModules, siteRequestIdFrom, planNewRequest,
+    bookedDates, fawryExpiry,
+    findPaymentCode, isAlreadyRegistered, hasMailRecords, htmlToText, SERVICE_TYPES, requestModules, siteRequestIdFrom, planNewRequest,
     CUIT_EXAMS, FIXED_ADDRESS, FIXED_GOVERNORATE, normalizeArabic, birthDateFromNationalId, governorateId, parseArabicDate,
     earliestAppointment, prepareApplicant, examLanguageLabel
 };

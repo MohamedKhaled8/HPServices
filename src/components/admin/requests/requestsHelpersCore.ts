@@ -80,6 +80,8 @@ export const translateKey = (key: string): string => {
     retake_modules: 'مواد الإعادة',
     retake_language: 'لغة الإعادة',
     retake_module_price: 'سعر مادة الإعادة',
+    cuit_account_email: 'إيميل حساب الطالب على المنصة',
+    cuit_account_code: 'باسورد حساب الطالب (كود الدخول)',
     full_name_english: 'الاسم بالإنجليزية',
     totalPrice: 'السعر الإجمالي',
     transformation_type: 'نوع التحول الرقمي',

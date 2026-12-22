@@ -15,7 +15,8 @@ import {
   retakeColumns
 } from './retake.ts';
 import { settingsChanges, settingsPatchProblems, type DigitalTransformationSettings } from './configChanges.ts';
-import { cuitRequestSpec, reusableCuitAccount } from './cuitApplication.ts';
+import { cuitRequestSpec, fawryCodeText, reusableCuitAccount, usableFawryCode } from './cuitApplication.ts';
+import { cleanAccountValue, ownAccountProblems, ownCuitAccount } from './ownAccount.ts';
 
 test('the seven modules are the ones we apply for', () => {
   assert.deepEqual(
@@ -125,4 +126,30 @@ test('the automation gets all seven exams, or only the retake modules', () => {
     cuitRequestSpec({ exam_language: RETAKE_CHOICE, retake_language: 'العربية', retake_modules: ['mobile', 'word'] }),
     { examLanguage: 'العربية', retakeModules: ['Word Processing', 'Mobile Applications'] }
   );
+});
+
+test("the student's own account is used only when both parts are there, without spaces", () => {
+  assert.deepEqual(ownCuitAccount({ cuit_account_email: ' Ali @Gmail.com ', cuit_account_code: ' 69A Wx\u200F ' }), {
+    cuitEmail: 'ali@gmail.com',
+    cuitMailPassword: '',
+    cuitAccessCode: '69AWx'
+  });
+  assert.equal(ownCuitAccount({ cuit_account_email: 'a@b.com' }), null);
+  assert.equal(ownCuitAccount(undefined), null);
+  assert.equal(cleanAccountValue(null), '');
+});
+
+test('the form says which part of the account is wrong', () => {
+  assert.deepEqual(ownAccountProblems('a@b.com', 'x1'), {});
+  assert.deepEqual(Object.keys(ownAccountProblems('a@b', '')), ['email', 'code']);
+});
+
+test('a payment code is used until it runs out', () => {
+  const now = Date.parse('2026-12-22T14:00:00Z');
+  const record = { fawryCode: '9762155113', fawryCodeExpiresAt: '2026-12-22T22:00:00Z' };
+  assert.equal(usableFawryCode(record, now), '9762155113');
+  assert.equal(usableFawryCode(record, now + 9 * 3600000), '');
+  assert.equal(fawryCodeText(record, now + 9 * 3600000), '9762155113 (انتهى)');
+  assert.equal(usableFawryCode({ fawryCode: '9674087584' }, now), '9674087584');
+  assert.equal(fawryCodeText({}, now), '');
 });

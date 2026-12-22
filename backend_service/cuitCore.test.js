@@ -105,3 +105,33 @@ test('a mail domain is dropped only when DNS clearly says it cannot receive mail
     assert.equal(c.hasMailRecords({ Status: 2 }), true);
     assert.equal(c.hasMailRecords(null), true);
 });
+
+test('an existing account is recognised by its national ID, not by a used phone alone', () => {
+    assert.equal(c.isAlreadyRegistered('هذا الرقم القومي / رقم جواز السفر مستخدم بالفعل. رقم الهاتف مستخدم بالفعل.'), true);
+    assert.equal(c.isAlreadyRegistered('رقم الهاتف مستخدم بالفعل.'), false);
+    assert.equal(c.isAlreadyRegistered('الرقم القومي غير صحيح. رقم الهاتف مستخدم بالفعل.'), false);
+    assert.equal(c.isAlreadyRegistered(''), false);
+});
+
+test("a student's own account carries on from the request they started", () => {
+    const booked = { id: '9', type: c.SERVICE_TYPES.exam, canBook: false, pay: '/applicant/confirm-request/9' };
+    const newer = { ...booked, id: '10' };
+    assert.deepEqual(c.planNewRequest([booked, newer], false, true), { resumeId: '10' });
+    assert.deepEqual(c.planNewRequest([booked, { ...booked, id: '8', canBook: true }], false, true), { resumeId: '8' });
+    assert.deepEqual(c.planNewRequest([], false, true), { add: true });
+    assert.ok(c.planNewRequest([{ ...booked, pay: '' }], false, true).error);
+    assert.ok(c.planNewRequest([booked], false).error);
+});
+
+test('the booked dates are read from the fees page', () => {
+    const page = 'موعد اختبار\n يوم أول منح :\n الاثنين 28 ديسمبر 2026\n موعد اختبار يوم ثاني منح : الثلاثاء 29 ديسمبر 2026 تكلفة الطلب: 910';
+    assert.deepEqual(c.bookedDates(page), ['2026-12-28', '2026-12-29']);
+    assert.deepEqual(c.bookedDates('لا يوجد حجز'), []);
+});
+
+test('a Fawry code runs out when its page says so', () => {
+    const now = Date.parse('2026-12-22T14:00:00Z');
+    assert.equal(c.fawryExpiry('Code will expire after 8 Hour(s)', now), '2026-12-22T22:00:00.000Z');
+    assert.equal(c.fawryExpiry('Code will expire after 2 Day(s)', now), '2026-12-24T14:00:00.000Z');
+    assert.equal(c.fawryExpiry('', now), '2026-12-22T22:00:00.000Z');
+});

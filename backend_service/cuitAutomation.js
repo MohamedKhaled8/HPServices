@@ -19,6 +19,9 @@ const CENTER_NAME = 'مركز نظم وتكنولوجيا المعلومات';
 /** An error whose message is written for the admin. */
 class CuitError extends Error {}
 
+/** The site opened its login page but did not accept the email and code. */
+class LoginRefused extends CuitError {}
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ---------- mailbox (mail.tm, or Guerrilla Mail while mail.tm has no working .com domain) ----------
@@ -210,9 +213,26 @@ async function fillRegistration(page, applicant) {
     }
 }
 
+/**
+ * Codes sent with a registration, by email. If the site made the account but our reply never reached the
+ * dashboard, a retry logs in with this code instead of registering again, which the site would refuse.
+ */
+const submittedCodes = new Map();
+
 async function register(data) {
     const { applicant, errors } = core.prepareApplicant(data);
     if (errors.length) throw new CuitError(errors.join('، '));
+    const sentCode = submittedCodes.get(data.email);
+    if (sentCode) {
+        const works = await withPage((page) => login(page, { email: data.email, accessCode: sentCode })).then(
+            () => true,
+            (error) => {
+                if (error instanceof LoginRefused) return false;
+                throw error;
+            }
+        );
+        if (works) return { accessCode: sentCode };
+    }
     const mailbox = await openMailbox(data);
 
     return withPage(async (page) => {
@@ -235,23 +255,37 @@ async function register(data) {
         if (!accessCode) throw new CuitError('كود الدخول لم يظهر في الموقع.');
         await fillRegistration(page, applicant);
         await snapshot(page, 'register-filled');
+        submittedCodes.set(data.email, accessCode);
         await submit(page, page.locator('#applicantForm button[type="submit"]'));
         await snapshot(page, 'after-register');
         if (page.url().includes('/applicant/register')) {
-            throw new CuitError(`الموقع رفض بيانات الطالب: ${(await siteErrors(page)) || 'بدون سبب'}`);
+            const reason = await siteErrors(page);
+            // With no reason shown, the account may still have been made, so its code is kept for the retry.
+            if (reason) submittedCodes.delete(data.email);
+            if (core.isAlreadyRegistered(reason)) {
+                throw new CuitError(
+                    'الطالب ده متسجل قبل كده على موقع الجامعة بحساب مش من عندنا، فمش هينفع نعمل له حساب جديد. محتاجين كود الدخول من صاحب الحساب.'
+                );
+            }
+            throw new CuitError(`الموقع رفض بيانات الطالب: ${reason || 'بدون سبب'}`);
         }
         return { accessCode };
     });
 }
 
-async function login(page, { email, accessCode }) {
+async function login(page, { email, accessCode, ownAccount }) {
     if (!email || !accessCode) throw new CuitError('كود الدخول غير محفوظ لهذا الطالب.');
     await open(page, '/applicant/login');
     await page.fill('input[name="identifier"]', email);
     await page.fill('input[name="access_code"]', accessCode);
     await submit(page, page.locator('form[action*="/applicant/login"] button[type="submit"]'));
     if (page.url().includes('/applicant/login')) {
-        throw new CuitError(`الموقع رفض تسجيل الدخول: ${(await siteErrors(page)) || 'بدون سبب'}`);
+        const reason = (await siteErrors(page)) || 'بدون سبب';
+        throw new LoginRefused(
+            ownAccount
+                ? `الإيميل أو الباسورد اللي الطالب كتبهم مش شغالين على المنصة (${reason}). راجعهم مع الطالب، وعدّلهم من زرار التعديل، وجرّب تاني.`
+                : `الموقع رفض تسجيل الدخول: ${reason}`
+        );
     }
     await snapshot(page, 'after-login');
 }
@@ -366,7 +400,7 @@ async function pickAppointments(page, expectedDays) {
 async function placeRequest(page, data) {
     const { retake, modules, errors } = core.requestModules(data.retakeModules);
     if (errors.length) throw new CuitError(errors.join('، '));
-    const plan = core.planNewRequest(await openRequests(page), retake);
+    const plan = core.planNewRequest(await openRequests(page), retake, Boolean(data.ownAccount));
     if (plan.error) throw new CuitError(plan.error);
     if (plan.resumeId) return plan.resumeId;
     return addRequest(page, { examLanguage: data.examLanguage, retake, modules });
@@ -387,7 +421,11 @@ async function book(data) {
         const siteRequestId = data.siteRequestId ? String(data.siteRequestId) : await placeRequest(page, data);
         const row = (await openRequests(page)).find((r) => r.id === siteRequestId);
         if (!row) throw new CuitError('الطلب ده مش موجود على حساب الطالب في موقع التحول الرقمي.');
-        if (!row.canBook) return { siteRequestId, appointments: [], alreadyBooked: true };
+        if (!row.canBook) {
+            if (row.pay) await page.goto(new URL(row.pay, SITE).href, { waitUntil: 'load' });
+            const appointments = row.pay ? core.bookedDates(await page.locator('body').innerText()) : [];
+            return { siteRequestId, appointments, alreadyBooked: true };
+        }
         await page.goto(new URL(row.book, SITE).href, { waitUntil: 'load' });
         if (!page.url().includes('request-appo')) {
             throw new CuitError(`الموقع لم يفتح صفحة المواعيد: ${(await siteErrors(page)) || 'بدون سبب'}`);
@@ -397,7 +435,48 @@ async function book(data) {
     });
 }
 
-/** Read only: reports the payment code when the page labels one, and never presses a button. */
+/**
+ * From the fees page to a Fawry reference code: the site's payment gateway, then Fawry's own page.
+ * It only ever chooses the reference code, which takes no money; a card page is never opened.
+ */
+async function issueFawryCode(page, proceed) {
+    // The gateway can take over a minute, so this waits for its Fawry button to be ready rather than for the page to finish.
+    await proceed.click({ noWaitAfter: true });
+    const ready = "typeof checkout === 'function' && typeof FawryPay !== 'undefined' && typeof chargeRequest !== 'undefined'";
+    const fawry = page.locator('input[type="image"][name$="fawrypaymentbtn"]');
+    try {
+        await fawry.waitFor({ timeout: 120000 });
+        await page.waitForFunction(ready, undefined, { timeout: 60000 });
+    } catch {
+        throw new CuitError('بوابة الدفع بتاعة الجامعة بطيئة ومفتحتش. جرّب كمان شوية.');
+    }
+    await snapshot(page, 'gateway');
+    await fawry.click();
+    try {
+        await page.waitForURL(/atfawry\.com/, { timeout: 60000 });
+        await page.getByText('Fawry Reference Code', { exact: true }).first().click();
+        const method = page.locator('#paymentSummary_paymentMethod');
+        await method.waitFor();
+        if ((await method.innerText()).trim() !== 'Pay by Fawry') {
+            throw new CuitError('صفحة فوري اتغيّرت ومش ظاهر فيها الدفع بكود، فوقفت قبل أي تأكيد.');
+        }
+        const amount = (await page.locator('#paymentSummary_total').innerText()).replace(/[^\d.]/g, '');
+        await page.locator('#payment-confirmation-btn').click();
+        const number = page.locator('#paymentConfirmation_ReferenceNumber');
+        await number.waitFor({ state: 'attached', timeout: 60000 });
+        await snapshot(page, 'fawry-code');
+        const paymentCode = ((await number.textContent()) || '').trim();
+        if (!/^\d{7,13}$/.test(paymentCode)) throw new CuitError('فوري ما عرضش كود دفع صحيح. جرّب تاني.');
+        const expiry = await page.locator('#paymentConfirmation_expirationPeriod').textContent({ timeout: 3000 }).catch(() => '');
+        return { paymentCode, amount, expiresAt: core.fawryExpiry(expiry) };
+    } catch (error) {
+        if (error instanceof CuitError) throw error;
+        console.error('[CUIT] fawry page:', error.message.split('\n')[0]);
+        throw new CuitError('صفحة فوري ما كملتش. جرّب تاني كمان شوية.');
+    }
+}
+
+/** Step: issues the Fawry code once the center has opened the request for payment; before that, only its status. */
 async function payment(data) {
     return withPage(async (page) => {
         await login(page, data);
@@ -405,12 +484,13 @@ async function payment(data) {
         // Older records have no saved id; their account holds a single request.
         const row = data.siteRequestId ? rows.find((r) => r.id === String(data.siteRequestId)) : rows[0];
         if (!row) throw new CuitError('لا يوجد طلب لهذا الطالب على موقع التحول الرقمي.');
-        if (row.pay) {
-            await page.goto(new URL(row.pay, SITE).href, { waitUntil: 'load' });
-            await snapshot(page, 'payment');
-        }
-        const paymentCode = row.pay ? core.findPaymentCode(await page.locator('body').innerText()) : '';
-        return { paymentCode, siteStatus: row.status };
+        const waiting = { paymentCode: '', siteStatus: row.status };
+        if (!row.pay) return waiting;
+        await page.goto(new URL(row.pay, SITE).href, { waitUntil: 'load' });
+        await snapshot(page, 'payment');
+        const proceed = page.locator('form[action*="redirect-after-payment"] button[type="submit"]');
+        if (!(await proceed.count())) return { ...waiting, paymentCode: core.findPaymentCode(await page.locator('body').innerText()) };
+        return { siteStatus: row.status, ...(await issueFawryCode(page, proceed.first())) };
     });
 }
 

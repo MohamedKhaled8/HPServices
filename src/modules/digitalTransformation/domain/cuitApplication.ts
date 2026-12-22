@@ -25,6 +25,24 @@ export function reusableCuitAccount(records: CuitAccountRecord[], requestId: str
     : null;
 }
 
+/** The saved payment code while it can still be paid. Codes from the old site have no expiry and stay valid. */
+export function usableFawryCode(
+  record: { fawryCode?: string; fawryCodeExpiresAt?: string } | null | undefined,
+  now: number = Date.now()
+): string {
+  const expiresAt = Date.parse(record?.fawryCodeExpiresAt || '');
+  return record?.fawryCode && !(expiresAt <= now) ? record.fawryCode : '';
+}
+
+/** The payment code as the requests table shows it; an expired code says so. */
+export function fawryCodeText(
+  record: { fawryCode?: string; fawryCodeExpiresAt?: string } | null | undefined,
+  now: number = Date.now()
+): string {
+  if (!record?.fawryCode) return '';
+  return usableFawryCode(record, now) || `${record.fawryCode} (انتهى)`;
+}
+
 export interface CuitRequestSpec {
   /** Our training choice or retake language; the automation reads Arabic or English from it. */
   examLanguage: string;

@@ -1,4 +1,6 @@
 import { retakeColumns } from '../../../modules/digitalTransformation/domain/retake';
+import { ownCuitAccount } from '../../../modules/digitalTransformation/domain/ownAccount';
+import { fawryCodeText } from '../../../modules/digitalTransformation/domain/cuitApplication';
 import React, { useState } from 'react';
 import {
   GripVertical,
@@ -382,7 +384,7 @@ export const AdminRequestsTable: React.FC<AdminRequestsTableProps> = ({
                 if (direct && String(direct).trim() !== '' && String(direct).trim() !== '-') return String(direct).trim();
 
                 let code = request.id ? dtCodesIndex[String(request.id)] : undefined;
-                if (code?.fawryCode || code?.serialNumber) return code.fawryCode || code.serialNumber;
+                if (code?.fawryCode || code?.serialNumber) return fawryCodeText(code) || code.serialNumber;
 
                 if (request.studentId) {
                   code = adminCodesLookup.dtLatestByStudent?.get(request.studentId);
@@ -456,6 +458,7 @@ export const AdminRequestsTable: React.FC<AdminRequestsTableProps> = ({
               })();
 
               const cuitRecord = (request.id && dtCodesIndex[String(request.id)]) || {};
+              const ownAccount = ownCuitAccount(request.data);
               let rowValues: any[] = [];
               switch (selectedServiceId) {
                 case '2': rowValues = [colNameVal, colWhatsappVal, colDiplomaTypeVal]; break;
@@ -463,7 +466,7 @@ export const AdminRequestsTable: React.FC<AdminRequestsTableProps> = ({
                 case '4': rowValues = [colNameVal, colNationalIdVal, colWhatsappVal, colDiplomaTypeVal, colDiplomaYearVal, colTrackVal, colEpOrderNumberVal]; break;
                 case '5': rowValues = [colNameVal, colWhatsappVal, colTrackVal, colTotalPriceVal, colSpecializationVal]; break;
                 case '6': rowValues = [colNameVal, colNameEnVal, colNationalIdVal, colEmailVal, colWhatsappVal, colServiceTypeVal, colAddressVal, colTotalPriceVal]; break;
-                case '7': rowValues = [colNameVal, colNameEnVal, colNationalIdVal, colEmailVal, colWhatsappVal, colTransTypeVal, colExamLangVal, retake?.modules || '-', String(retake?.count || '-'), retake?.language || '-', colTotalPriceVal, colDtFawryCodeVal, cuitRecord.cuitEmail || '-', cuitRecord.cuitAccessCode || '-', cuitRecord.cuitAppointments?.join(' / ') || '-']; break;
+                case '7': rowValues = [colNameVal, colNameEnVal, colNationalIdVal, colEmailVal, colWhatsappVal, colTransTypeVal, colExamLangVal, retake?.modules || '-', String(retake?.count || '-'), retake?.language || '-', colTotalPriceVal, colDtFawryCodeVal, cuitRecord.cuitEmail || ownAccount?.cuitEmail || '-', cuitRecord.cuitAccessCode || ownAccount?.cuitAccessCode || '-', cuitRecord.cuitAppointments?.join(' / ') || '-']; break;
                 case '8': rowValues = [colNameVal, colWhatsappVal, colAddressVal, colTrackVal]; break;
                 case '9': rowValues = [colStudentNamesVal, colLeaderWhatsappVal, colTrackVal, colProjectTitleVal, colGroupLinkVal]; break;
                 case '10': rowValues = [colNameVal, colWhatsappVal, colDiplomaYearVal, colTrackVal, colDiplomaTypeVal, colTotalPriceVal]; break;
@@ -720,7 +723,10 @@ export const AdminRequestsTable: React.FC<AdminRequestsTableProps> = ({
                                   e.preventDefault();
                                   e.stopPropagation();
                                   if (!rid) return;
-                                  if (isOn && key !== 'pending') {
+                                  if (isOn && key === 'completed' && cuitRecord.cuitAccessCode) {
+                                    // Digital transformation: "completed" always checks the Fawry code, and renews an expired one.
+                                    handleStatusChange(rid, 'completed', sid);
+                                  } else if (isOn && key !== 'pending') {
                                     // A second click on the active stage resets it; ask first so a
                                     // double click does not silently undo a completed request.
                                     if (!window.confirm(`الطلب مسجّل "${title}" بالفعل. هل تريد إرجاعه إلى "قيد الانتظار"؟`)) return;

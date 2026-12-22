@@ -12,6 +12,8 @@ import { logger } from '../utils/logger';
 import { areAssignmentsMutuallyExclusive } from '../utils/assignmentClassifier';
 import { getServicePaymentNumber } from '../utils/servicePaymentNumber';
 import RetakeModulesPicker from '../modules/digitalTransformation/presentation/RetakeModulesPicker';
+import OwnAccountFields from '../modules/digitalTransformation/presentation/OwnAccountFields';
+import { OWN_ACCOUNT_KEYS, ownAccountProblems, ownCuitAccount } from '../modules/digitalTransformation/domain/ownAccount';
 import {
     RETAKE_CHOICE,
     digitalTransformationTotal,
@@ -475,6 +477,12 @@ const ServiceDetailsPage: React.FC<ServiceDetailsPageProps> = ({
             if (!serviceData.retake_language) newMissingNames.push('retake_language');
         }
 
+        if (service.id === '7' && serviceData.has_cuit_account) {
+            const problems = ownAccountProblems(serviceData.cuit_account_email, serviceData.cuit_account_code);
+            if (problems.email) newMissingNames.push('cuit_account_email');
+            if (problems.code) newMissingNames.push('cuit_account_code');
+        }
+
         // خدمة 5: حل وتسليم التكليفات - يجب اختيار تكليف واحد على الأقل
         if (service.id === '5' && selectedAssignments.length === 0) {
             newMissingNames.push('assignments');
@@ -636,6 +644,15 @@ const ServiceDetailsPage: React.FC<ServiceDetailsPageProps> = ({
             }
         }
 
+        if (service.id === '7' && serviceData.has_cuit_account) {
+            const problems = Object.values(ownAccountProblems(serviceData.cuit_account_email, serviceData.cuit_account_code));
+            if (problems.length) {
+                setSubmitMessage({ type: 'error', text: problems.join('، ') });
+                setIsSubmitting(false);
+                return;
+            }
+        }
+
         try {
             // Show upload progress for all services
             setUploadProgress({ uploading: true, progress: 0 });
@@ -702,6 +719,13 @@ const ServiceDetailsPage: React.FC<ServiceDetailsPageProps> = ({
                         requestData.selectedTransformationType = dtSelectedType;
                         requestData.totalPrice = dtTotal;
                     }
+                }
+                const account = serviceData.has_cuit_account ? ownCuitAccount(serviceData) : null;
+                delete requestData.has_cuit_account;
+                OWN_ACCOUNT_KEYS.forEach(key => delete requestData[key]);
+                if (account) {
+                    requestData.cuit_account_email = account.cuitEmail;
+                    requestData.cuit_account_code = account.cuitAccessCode;
                 }
             }
 
@@ -1916,6 +1940,21 @@ ${transferLine}تم التقديم علي خدمه ( ${serviceTitle} )
                                     </div>
                                 )}
                             </div>
+                        </section>
+                    )}
+
+                    {service.id === '7' && (
+                        <section className="form-section">
+                            <h2>هل قدّمت قبل كده؟</h2>
+                            <OwnAccountFields
+                                hasAccount={Boolean(serviceData.has_cuit_account)}
+                                email={serviceData.cuit_account_email || ''}
+                                code={serviceData.cuit_account_code || ''}
+                                showErrors={formAttempted}
+                                onHasAccountChange={(hasAccount) => handleServiceDataChange('has_cuit_account', hasAccount)}
+                                onEmailChange={(email) => handleServiceDataChange('cuit_account_email', email)}
+                                onCodeChange={(code) => handleServiceDataChange('cuit_account_code', code)}
+                            />
                         </section>
                     )}
 

@@ -1,4 +1,6 @@
-import { retakeSummary, retakeColumns, RETAKE_REQUEST_KEYS } from '../../../modules/digitalTransformation/domain/retake';
+import { retakeColumns, RETAKE_REQUEST_KEYS } from '../../../modules/digitalTransformation/domain/retake';
+import { OWN_ACCOUNT_KEYS, ownCuitAccount } from '../../../modules/digitalTransformation/domain/ownAccount';
+import { fawryCodeText } from '../../../modules/digitalTransformation/domain/cuitApplication';
 import React, { useState, useEffect, useMemo, useRef, useCallback, useDeferredValue } from 'react';
 import { createPortal } from 'react-dom';
 import { Search, X, Loader2 } from 'lucide-react';
@@ -766,45 +768,48 @@ export const AdminRequestsTab: React.FC<AdminRequestsTabProps> = ({
 
   // Request actions & handlers
   /**
-   * Digital transformation on the new site, before the status changes.
+   * Digital transformation on the new site, before the status changes. Runs without asking first.
+   * 'applied' means the student was applied for, so the request becomes "submitted" whichever button was pressed;
+   * 'waiting' means the payment code is not out yet, so the request goes back to "submitted";
    * 'stop' keeps the status as it is; 'legacy' hands the request to the old eksc automation,
    * which stays switched off because that site no longer accepts applications.
    */
   const runCuitBeforeStatus = async (
     request: ServiceRequest,
     status: 'submitted' | 'completed'
-  ): Promise<'done' | 'stop' | 'legacy'> => {
+  ): Promise<'done' | 'applied' | 'waiting' | 'stop' | 'legacy'> => {
     const requestId = request.id || '';
     const record = await getCuitRecord(requestId);
+    // Only a pending student is applied for: a click on one handled earlier must not make a second real application.
+    const needsApplying =
+      (request.status || 'pending') === 'pending' && !record?.cuitBookedAt && !record?.fawryCode;
 
-    if (status === 'completed') {
+    // A student who needs applying has nothing to complete yet, so "completed" applies for them, as "submitted" does.
+    if (status === 'completed' && !needsApplying) {
       if (!record?.cuitAccessCode) {
-        if (USE_LEGACY_DT_AUTOMATION) return 'legacy';
-        const markOnly = window.confirm(
-          'الطالب ده لسه ما اتقدّملوش على موقع التحول الرقمي الجديد.\n\n' +
-            'للتقديم: اضغط "إلغاء"، وبعدها اضغط زرار "تم التقديم".\n' +
-            'لو خلّصت له بنفسك وعايز تسجّله "مكتمل" بس: اضغط "موافق".'
-        );
-        return markOnly ? 'done' : 'stop';
+        // Handled by hand or on the old site: only the status changes.
+        return USE_LEGACY_DT_AUTOMATION ? 'legacy' : 'done';
       }
-      setToastState({ message: 'جاري البحث عن كود الدفع…', type: 'loading', duration: 480000 });
-      const { code, siteStatus } = await fetchCuitPaymentCode(requestId, record);
+      setToastState({ message: 'جاري استخراج كود فوري…', type: 'loading', duration: 480000 });
+      const { code, siteStatus, expiresAt, amount } = await fetchCuitPaymentCode(requestId, record);
+      const until = expiresAt
+        ? ` — صالح لحد ${new Date(expiresAt).toLocaleString('ar-EG', { weekday: 'long', hour: 'numeric', minute: '2-digit' })}`
+        : '';
       setToastState(
         code
-          ? { message: `كود الدفع: ${code}`, type: 'success', duration: 7000 }
-          : { message: `كود الدفع لسه ما ظهرش. حالة الطلب على الموقع: "${siteStatus}". الطلب هيفضل زي ما هو.`, type: 'error', duration: 9000 }
+          ? { message: `كود فوري: ${code}${amount ? ` — المبلغ ${amount} جنيه` : ''}${until}`, type: 'success', duration: 12000 }
+          : record.fawryCode
+            ? { message: `الكود القديم انتهى والموقع مش بيطلّع كود جديد. حالة الطلب على الموقع: "${siteStatus}". راجعه، ممكن يكون اتدفع.`, type: 'error', duration: 12000 }
+            : { message: `كود فوري لسه ما ظهرش. حالة الطلب على الموقع: "${siteStatus}". الطالب راجع "تم التقديم"، وجرّب تاني بعدين.`, type: 'error', duration: 9000 }
       );
-      return code ? 'done' : 'stop';
+      if (code) return 'done';
+      // A code that came out before and is gone now may have been paid, so that status is left for the admin.
+      return record.fawryCode ? 'stop' : 'waiting';
     }
 
-    if (record?.cuitBookedAt) return 'done';
+    if (!needsApplying) return 'done';
     const student = students[request.studentId] ?? (await getStudentData(request.studentId));
     const name = request.data?.full_name_arabic || student?.fullNameArabic || 'الطالب';
-    const retake = retakeSummary(request.data);
-    const what = retake ? `طلب إعادة (${retake})` : 'طلب الـ7 اختبارات';
-    if (!window.confirm(`هيتم تقديم ${what} لـ "${name}" على موقع التحول الرقمي، وحجز أقرب ميعاد متاح، والموافقة على شروط الموقع بالنيابة عنه. تكمّل؟`)) {
-      return 'stop';
-    }
     const appointments = await applyOnCuit(request, student, message =>
       setToastState({ message, type: 'loading', duration: 480000 })
     );
@@ -813,7 +818,7 @@ export const AdminRequestsTab: React.FC<AdminRequestsTabProps> = ({
       type: 'success',
       duration: 9000
     });
-    return 'done';
+    return 'applied';
   };
 
   /** Returns false when the status was left unchanged. */
@@ -824,7 +829,18 @@ export const AdminRequestsTab: React.FC<AdminRequestsTabProps> = ({
       if (String(serviceId) === '7' && request && (status === 'submitted' || status === 'completed')) {
         const outcome = await runCuitBeforeStatus(request, status);
         if (outcome === 'stop') return false;
-        handledByCuit = outcome === 'done';
+        if (outcome === 'waiting') {
+          if (request.status !== 'submitted') {
+            await updateServiceRequestStatus(requestId, 'submitted', serviceId, request.status);
+            updateLocalRequest?.(requestId, { status: 'submitted' });
+            updateSearchCacheItem({ id: requestId, status: 'submitted', serviceId } as ServiceRequest);
+          }
+          return false;
+        }
+        // Pressed again on a completed request: the code was shown or renewed, and nothing else changes.
+        if (outcome === 'done' && request.status === status) return true;
+        if (outcome === 'applied') status = 'submitted';
+        handledByCuit = outcome !== 'legacy';
       }
       await updateServiceRequestStatus(requestId, status, serviceId, request?.status);
       if (String(serviceId) === FINAL_REVIEW_SERVICE_ID) syncFinalReviewEntitlements([request?.studentId]);
@@ -2214,7 +2230,7 @@ export const AdminRequestsTab: React.FC<AdminRequestsTabProps> = ({
                     if (direct && String(direct).trim() !== '' && String(direct).trim() !== '-') return String(direct).trim();
 
                     let code = r.id ? dtCodesIndex[String(r.id)] : undefined;
-                    if (code?.fawryCode || code?.serialNumber) return code.fawryCode || code.serialNumber;
+                    if (code?.fawryCode || code?.serialNumber) return fawryCodeText(code) || code.serialNumber;
 
                     if (r.studentId) {
                       code = adminCodesLookup.dtLatestByStudent?.get(r.studentId);
@@ -2238,13 +2254,13 @@ export const AdminRequestsTab: React.FC<AdminRequestsTabProps> = ({
                     return '-';
                   }
                 };
-                const cuitColumn = (id: string, label: string, pick: (code: any) => string | undefined) => ({
+                const cuitColumn = (id: string, label: string, pick: (code: any, r: any) => string | undefined) => ({
                   id,
                   label,
-                  getValue: (r: any) => pick((r.id && dtCodesIndex[String(r.id)]) || {}) || '-'
+                  getValue: (r: any) => pick((r.id && dtCodesIndex[String(r.id)]) || {}, r) || '-'
                 });
-                const colCuitEmail = cuitColumn('cuit_email', 'إيميل التقديم', c => c.cuitEmail);
-                const colCuitAccess = cuitColumn('cuit_access', 'كود الدخول', c => c.cuitAccessCode);
+                const colCuitEmail = cuitColumn('cuit_email', 'إيميل التقديم', (c, r) => c.cuitEmail || ownCuitAccount(r.data)?.cuitEmail);
+                const colCuitAccess = cuitColumn('cuit_access', 'كود الدخول', (c, r) => c.cuitAccessCode || ownCuitAccount(r.data)?.cuitAccessCode);
                 const colCuitDates = cuitColumn('cuit_dates', 'مواعيد الاختبار', c => c.cuitAppointments?.join(' / '));
                 const colEpOrderNumber = {
                   id: 'ep_order_number',
@@ -2348,6 +2364,7 @@ export const AdminRequestsTab: React.FC<AdminRequestsTabProps> = ({
                   'transformation_type',
                   'selectedExamLanguage',
                   ...RETAKE_REQUEST_KEYS,
+                  ...OWN_ACCOUNT_KEYS,
                   'project_title',
                   'group_link'
                 ]);
