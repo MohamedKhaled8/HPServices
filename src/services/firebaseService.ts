@@ -55,6 +55,8 @@ import { checkRateLimit } from '../utils/security';
 import { triggerWhatsAppNotification } from '../utils/whatsapp';
 import { classifyAssignment, AssignmentCategory, resolveStudentSpecialization, isSpecializationMatch, normalizeSpecialization } from '../utils/assignmentClassifier';
 import { SERVICES } from '../constants/services';
+import { requestSearchKeywords } from '../modules/requestSearch/searchKeywords';
+import { searchKeywordsField } from '../modules/requestSearch/searchIndex';
 import { PlatformTelemetryEmitter } from '../modules/telemetry/infrastructure/emitters/PlatformTelemetryEmitter';
 import { syncStudentAssignmentsOnTrackChange, getTrackKey, trackKeyToDisplayName } from './studentTrackSyncService';
 
@@ -333,6 +335,7 @@ export const migrateStudentOrders = async (
             {
               studentId: newStudentId,
               legacyStudentId: oldStudentId,
+              ...searchKeywordsField(null, newStudentId),
               migratedAt: serverTimestamp()
             },
             { merge: true }
@@ -1242,6 +1245,7 @@ export const updateStudentPhoneInAllRequestsAndProfile = async (
                   phone_whatsapp: cleanPhone,
                   leader_whatsapp: cleanPhone
                 },
+                ...searchKeywordsField({ whatsapp_number: cleanPhone }),
                 updatedAt: serverTimestamp()
               },
               { merge: true }
@@ -4545,7 +4549,7 @@ export const addServiceRequest = async (request: ServiceRequest): Promise<string
     logger.log(`Saving document with size: ${(documentSize / 1024).toFixed(2)} KB`);
 
     // Save request - only links, no base64, optimized and secure
-    await setDoc(requestRef, safeRequestData);
+    await setDoc(requestRef, { ...safeRequestData, searchKeywords: requestSearchKeywords(safeRequestData.data, request.studentId) });
     if (request.studentId) {
       // Keeps the student's request index in step, so their home page listens to this service.
       await updateDoc(doc(db, 'students', request.studentId), {
@@ -4992,6 +4996,7 @@ export const updateServiceRequestData = async (
       doc(db, collectionName, requestId),
       {
         data,
+        ...searchKeywordsField(data),
         updatedAt: serverTimestamp()
       },
       { merge: true }

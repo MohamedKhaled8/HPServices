@@ -56,6 +56,8 @@ test('every applicant gets the fixed Cairo address, whatever the student profile
 test('exam language follows the student choice', () => {
     assert.equal(c.examLanguageLabel('إختبار فقط (بالغة الإنجليزية)'), 'الإنجليزية');
     assert.equal(c.examLanguageLabel('إختبار فقط'), 'العربية');
+    assert.equal(c.examLanguageLabel('اختبار انجليزي'), 'الإنجليزية');
+    assert.equal(c.examLanguageLabel('اختبار عربي'), 'العربية');
 });
 
 test('payment code is read only when the page labels it', () => {

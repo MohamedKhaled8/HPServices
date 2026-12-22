@@ -1965,7 +1965,7 @@ ${transferLine}تم التقديم علي خدمه ( ${serviceTitle} )
                                 {(() => {
                                     const availableLanguages = (digitalTransformationConfig?.examLanguage && digitalTransformationConfig.examLanguage.length > 0)
                                         ? digitalTransformationConfig.examLanguage
-                                        : ['إختبار فقط', 'إختبار فقط (بالغة الإنجليزية)'];
+                                        : ['اختبار عربي', 'اختبار انجليزي'];
 
                                     return (
                                         <div className={`field-wrapper ${(formAttempted && missingFieldNames.includes('exam_language')) ? 'error-group' : ''}`}>

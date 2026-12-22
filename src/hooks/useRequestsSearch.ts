@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import type { ServiceRequest, StudentData } from '../types';
-import { filterRequests, searchRequests } from '../services/requestsSearchService';
+import { filterRequests, isSearchCapped, searchRequests } from '../services/requestsSearchService';
 import {
   mergeAndDeduplicateRequests,
   sortRequestsByPriorityAndDate,
@@ -27,6 +27,8 @@ export interface UseRequestsSearchResult {
   isDbSearching: boolean;
   searchResults: ServiceRequest[] | null;
   matchCount: number;
+  /** The search stopped at its limit, so older matches may be missing. */
+  isCapped: boolean;
   hasMoreSearchResults: boolean;
   loadMoreSearchResults: () => void;
 }
@@ -139,6 +141,15 @@ export function useRequestsSearch({
   }, [allSearchResults, visibleLimit]);
 
   const matchCount = allSearchResults?.length ?? 0;
+  const isCapped =
+    dbResults !== null &&
+    isSearchCapped({
+      serviceId: activeServiceId,
+      query: searchTerm,
+      statusFilter,
+      dateFrom: dateFrom || undefined,
+      dateTo: dateTo || undefined
+    });
   const hasMoreSearchResults = Boolean(
     paginatedSearchResults && allSearchResults && paginatedSearchResults.length < allSearchResults.length
   );
@@ -166,6 +177,7 @@ export function useRequestsSearch({
     isDbSearching,
     searchResults: paginatedSearchResults,
     matchCount,
+    isCapped,
     hasMoreSearchResults,
     loadMoreSearchResults
   };

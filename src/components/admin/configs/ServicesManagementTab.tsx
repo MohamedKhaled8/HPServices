@@ -41,6 +41,7 @@ import {
 } from '../../../services/cloudinaryRestoreService';
 import { normalizeWorkflowStatus } from '../../../utils/adminRequestsUtils';
 import { SERVICES } from '../../../constants/services';
+import { searchKeywordsField } from '../../../modules/requestSearch/searchIndex';
 import { logger } from '../../../utils/logger';
 import { ServiceRequest, ServiceSettings, StudentData } from '../../../types';
 
@@ -342,6 +343,7 @@ export const ServicesManagementTab: React.FC<ServicesManagementTabProps> = ({
               serviceId: serviceId,
               status: 'completed',
               data: requestData,
+              ...searchKeywordsField(requestData, studentId),
               documents: [
                 {
                   id: `doc_${serviceId}_${studentId}`,
@@ -435,6 +437,7 @@ export const ServicesManagementTab: React.FC<ServicesManagementTabProps> = ({
               serviceId,
               status: 'completed',
               data: baseData,
+              ...searchKeywordsField(baseData, studentId),
               documents: [buildRestoredDocument(asset, fullNameAr)],
               paymentMethod: 'Vodafone',
               createdAt: asset.created_at || serverTimestamp(),

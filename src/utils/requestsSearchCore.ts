@@ -5,6 +5,7 @@ import {
   sortRequestsByPriorityAndDate,
   type RequestStatusFilter
 } from './requestsPaginationCore.ts';
+import { requestSearchKeyword, toAsciiDigits } from '../modules/requestSearch/searchKeywords.ts';
 
 export type DbFetchBatchFn = (serviceId: string, maxLimit: number) => Promise<ServiceRequest[]>;
 export type DbFetchFilteredBatchFn = (params: {
@@ -16,7 +17,24 @@ export type DbFetchFilteredBatchFn = (params: {
 }) => Promise<ServiceRequest[]>;
 export type DbGetDocFn = (serviceId: string, docId: string) => Promise<ServiceRequest | null>;
 
+export type DbFetchByKeywordFn = (params: {
+  serviceId: string;
+  keyword: string;
+  statusFilter: RequestStatusFilter;
+  dateFrom?: string;
+  dateTo?: string;
+  maxLimit: number;
+}) => Promise<ServiceRequest[]>;
+/** The services whose requests all carry their search words. */
+export type DbSearchReadyFn = () => Promise<ReadonlySet<string>>;
+
+/** The most requests one search reads: from the open service, and from each one when searching them all. */
+export const KEYWORD_SEARCH_LIMIT = 50;
+export const KEYWORD_SEARCH_LIMIT_PER_SERVICE = 10;
+
 let activeFetchBatch: DbFetchBatchFn = async () => [];
+let activeFetchByKeyword: DbFetchByKeywordFn | null = null;
+let activeSearchReady: DbSearchReadyFn = async () => new Set();
 let activeFetchFilteredBatch: DbFetchFilteredBatchFn | null = null;
 let activeGetDoc: DbGetDocFn = async () => null;
 
@@ -35,6 +53,20 @@ export const setDbFetchers = (
   if (getDocFn) activeGetDoc = getDocFn;
 };
 
+export const setKeywordFetcher = (fetchByKeyword: DbFetchByKeywordFn | null, searchReady?: DbSearchReadyFn): void => {
+  activeFetchByKeyword = fetchByKeyword;
+  activeSearchReady = searchReady ?? (async () => new Set());
+};
+
+interface KeywordResult {
+  docs: ServiceRequest[];
+  maxLimit: number;
+  /** The database had no more matches than these, so a longer word can be looked for among them. */
+  complete: boolean;
+}
+
+/** Results per service and filter, then per searched word. */
+const keywordCache = new Map<string, Map<string, KeywordResult>>();
 const serviceCache = new Map<string, ServiceRequest[]>();
 const allServicesQueryCache = new Map<string, ServiceRequest[]>();
 
@@ -65,8 +97,8 @@ export const normalizePhone = (phone: string): string => {
 export const matchesRequest = (req: ServiceRequest, queryStr: string, student?: StudentData): boolean => {
   if (!queryStr || queryStr.trim().length === 0) return true;
   const normQ = normalizeArabic(queryStr);
-  const normPQ = normalizePhone(queryStr);
-  const rawQ = queryStr.toLowerCase().trim();
+  const normPQ = normalizePhone(toAsciiDigits(queryStr));
+  const rawQ = toAsciiDigits(queryStr).toLowerCase().trim();
 
   if (req.id?.toLowerCase().includes(rawQ) || req.studentId?.toLowerCase().includes(rawQ)) return true;
 
@@ -74,12 +106,12 @@ export const matchesRequest = (req: ServiceRequest, queryStr: string, student?: 
   if (normQ && nameAr.includes(normQ)) return true;
 
   const nameEn = (req.data?.full_name_english || student?.vehicleNameEnglish || (student as any)?.fullNameEnglish || '').toLowerCase();
-  if (rawQ && nameEn.includes(rawQ)) return true;
+  if (rawQ && (nameEn.includes(rawQ) || normalizeArabic(nameEn).includes(normQ))) return true;
 
-  const natId = String(req.data?.national_id || student?.nationalID || '');
+  const natId = toAsciiDigits(String(req.data?.national_id || student?.nationalID || ''));
   if (rawQ && natId.includes(rawQ)) return true;
 
-  const phoneVal = String(req.data?.whatsapp_number || req.data?.phone_whatsapp || req.data?.phone || req.data?.phoneNumber || student?.whatsappNumber || (student as any)?.phoneNumber || '');
+  const phoneVal = toAsciiDigits(String(req.data?.whatsapp_number || req.data?.phone_whatsapp || req.data?.phone || req.data?.phoneNumber || student?.whatsappNumber || (student as any)?.phoneNumber || ''));
   if (normPQ && normalizePhone(phoneVal).includes(normPQ)) return true;
 
   const email = String(req.data?.email || student?.email || '').toLowerCase();
@@ -132,6 +164,54 @@ const fetchServicePoolForSearch = async (
   return raw.filter((r) => matchesStatusAndDateFilter(r, statusFilter, dateFrom, dateTo));
 };
 
+const findKeywordResult = (cacheKey: string, keyword: string, maxLimit: number): KeywordResult | undefined => {
+  const byWord = keywordCache.get(cacheKey);
+  const exact = byWord?.get(keyword);
+  if (exact && (exact.complete || exact.maxLimit >= maxLimit)) return exact;
+  // Typing more of a word only narrows a complete answer, so it needs no new read.
+  for (const [word, result] of byWord ?? []) {
+    if (result.complete && keyword.startsWith(word)) return result;
+  }
+  return undefined;
+};
+
+const searchServiceByKeyword = async (
+  serviceId: string,
+  keyword: string,
+  statusFilter: RequestStatusFilter,
+  dateFrom: string | undefined,
+  dateTo: string | undefined,
+  maxLimit: number
+): Promise<ServiceRequest[]> => {
+  const cacheKey = buildServiceCacheKey(serviceId, statusFilter, dateFrom, dateTo);
+  const cached = findKeywordResult(cacheKey, keyword, maxLimit);
+  if (cached) return cached.docs;
+  const docs = await activeFetchByKeyword!({ serviceId, keyword, statusFilter, dateFrom, dateTo, maxLimit });
+  const byWord = keywordCache.get(cacheKey) ?? new Map<string, KeywordResult>();
+  byWord.set(keyword, { docs, maxLimit, complete: docs.length < maxLimit });
+  keywordCache.set(cacheKey, byWord);
+  return docs;
+};
+
+/** True when the last search of this word stopped at its limit, so older matches may be missing. */
+export const isSearchCapped = ({
+  serviceId,
+  query,
+  statusFilter = 'all',
+  dateFrom,
+  dateTo
+}: Pick<SearchRequestsParams, 'serviceId' | 'query' | 'statusFilter' | 'dateFrom' | 'dateTo'>): boolean => {
+  const keyword = requestSearchKeyword(query);
+  const services = serviceId && serviceId !== 'all' ? [serviceId] : ALL_ACTIVE_SERVICE_IDS;
+  return services.some((sid) => {
+    const key = buildServiceCacheKey(sid, statusFilter, dateFrom, dateTo);
+    const result = findKeywordResult(key, keyword, 1);
+    return Boolean(result && !result.complete);
+  });
+};
+
+const ALL_ACTIVE_SERVICE_IDS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12'];
+
 export const searchRequests = async ({
   serviceId,
   query: queryStr,
@@ -149,6 +229,23 @@ export const searchRequests = async ({
 
   if (!hasMore && loadedRequests.length > 0 && serviceId && serviceId !== 'all') {
     return filterRequests(loadedRequests, qTrim, students, statusFilter, dateFrom, dateTo);
+  }
+
+  const readyServices: ReadonlySet<string> = activeFetchByKeyword ? await activeSearchReady() : new Set();
+  const keyword = requestSearchKeyword(qTrim);
+
+  if (serviceId && serviceId !== 'all' && readyServices.has(serviceId)) {
+    const found = keyword
+      ? await searchServiceByKeyword(serviceId, keyword, statusFilter, dateFrom, dateTo, KEYWORD_SEARCH_LIMIT)
+      : [];
+    let byId: ServiceRequest | null = null;
+    if (found.length === 0 && /^(?=.*[a-zA-Z])[a-zA-Z0-9_-]{12,60}$/.test(qTrim)) {
+      try { byId = await activeGetDoc(serviceId, qTrim); } catch (_) {}
+    }
+    return filterRequests(
+      mergeAndDeduplicateRequests(loadedRequests, byId ? [byId, ...found] : found),
+      qTrim, students, statusFilter, dateFrom, dateTo
+    );
   }
 
   if (serviceId && serviceId !== 'all') {
@@ -182,11 +279,21 @@ export const searchRequests = async ({
   const normKey = `${normalizeArabic(qTrim)}__${statusFilter}__${dateFrom || ''}__${dateTo || ''}`;
   if (allServicesQueryCache.has(normKey)) return allServicesQueryCache.get(normKey)!;
 
-  const allActiveIds = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12'];
   const allResults: ServiceRequest[] = [];
   const uncachedServiceIds: string[] = [];
 
-  for (const sid of allActiveIds) {
+  const keywordServiceIds = keyword ? ALL_ACTIVE_SERVICE_IDS.filter((sid) => readyServices.has(sid)) : [];
+  const keywordResults = await Promise.all(
+    keywordServiceIds.map((sid) =>
+      searchServiceByKeyword(sid, keyword, statusFilter, dateFrom, dateTo, KEYWORD_SEARCH_LIMIT_PER_SERVICE)
+    )
+  );
+  keywordResults.forEach((docs) =>
+    allResults.push(...filterRequests(docs, qTrim, students, statusFilter, dateFrom, dateTo))
+  );
+
+  for (const sid of ALL_ACTIVE_SERVICE_IDS) {
+    if (readyServices.has(sid)) continue;
     const cacheKey = buildServiceCacheKey(sid, statusFilter, dateFrom, dateTo);
     if (serviceCache.has(cacheKey)) {
       allResults.push(...filterRequests(serviceCache.get(cacheKey)!, qTrim, students, statusFilter, dateFrom, dateTo));
@@ -227,8 +334,12 @@ export const invalidateSearchCache = (serviceId?: string): void => {
         serviceCache.delete(key);
       }
     }
+    for (const key of Array.from(keywordCache.keys())) {
+      if (key.startsWith(`${serviceId}__`)) keywordCache.delete(key);
+    }
   } else {
     serviceCache.clear();
+    keywordCache.clear();
   }
   allServicesQueryCache.clear();
 };
@@ -243,11 +354,23 @@ export const updateSearchCacheItem = (request: ServiceRequest): void => {
         else cached.unshift(request);
       }
     }
+    for (const [key, byWord] of keywordCache.entries()) {
+      if (!key.startsWith(`${sid}__`)) continue;
+      for (const result of byWord.values()) {
+        const idx = result.docs.findIndex((r) => r.id === request.id);
+        if (idx >= 0) result.docs[idx] = { ...result.docs[idx], ...request };
+        else result.docs.unshift(request);
+      }
+    }
   }
   allServicesQueryCache.clear();
 };
 
 export const removeSearchCacheItem = (requestId: string, serviceId?: string): void => {
+  for (const [key, byWord] of keywordCache.entries()) {
+    if (serviceId && !key.startsWith(`${serviceId}__`)) continue;
+    for (const result of byWord.values()) result.docs = result.docs.filter((r) => r.id !== requestId);
+  }
   if (serviceId) {
     for (const [key, list] of serviceCache.entries()) {
       if (key === serviceId || key.startsWith(`${serviceId}__`)) {

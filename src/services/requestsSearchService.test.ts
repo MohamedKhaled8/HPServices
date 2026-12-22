@@ -7,11 +7,15 @@ import {
   filterRequests,
   searchRequests,
   setDbFetchers,
+  setKeywordFetcher,
+  isSearchCapped,
+  KEYWORD_SEARCH_LIMIT,
   invalidateSearchCache,
   updateSearchCacheItem,
   removeSearchCacheItem,
   getSearchSessionCacheSize
 } from '../utils/requestsSearchCore.ts';
+import { requestSearchKeywords } from '../modules/requestSearch/searchKeywords.ts';
 import type { ServiceRequest, StudentData } from '../types/index.ts';
 
 test('Arabic normalization: matches Arabic variations and diacritics', () => {
@@ -225,4 +229,70 @@ test('Filtered search passes statusFilter and date range to DB query and sorts n
   assert.equal(capturedFilter?.dateFrom, '2026-11-01');
   assert.equal(capturedFilter?.dateTo, '2026-11-25');
   assert.deepEqual(results.map((r) => r.id), ['p_new', 'p_old']);
+});
+
+const person = (id: string, serviceId: string, name: string, status = 'completed') =>
+  ({ id, serviceId, status, data: { full_name_arabic: name }, createdAt: '2026-01-10T10:00:00Z' }) as unknown as ServiceRequest;
+
+const useKeywords = (docs: ServiceRequest[], ready: string[]) => {
+  invalidateSearchCache();
+  const reads = { byWord: [] as string[], whole: 0, docs: 0 };
+  setDbFetchers(undefined, async () => null, async () => { reads.whole++; return docs; });
+  setKeywordFetcher(async ({ serviceId, keyword, maxLimit }) => {
+    reads.byWord.push(`${serviceId}:${keyword}`);
+    const found = docs
+      .filter((d) => d.serviceId === serviceId && requestSearchKeywords(d.data as Record<string, unknown>).includes(keyword))
+      .slice(0, maxLimit);
+    reads.docs += found.length;
+    return found;
+  }, async () => new Set(ready));
+  return reads;
+};
+
+test('A prepared service is asked for the matching requests only, and typing on costs nothing more', async () => {
+  const docs = [person('old', '1', 'طارق عبد الله'), ...Array.from({ length: 200 }, (_, i) => person(`n${i}`, '1', 'محمود حسن'))];
+  const reads = useKeywords(docs, ['1']);
+  const search = (query: string) => searchRequests({ serviceId: '1', query, loadedRequests: [], hasMore: true });
+
+  assert.deepEqual((await search('طار')).map((r) => r.id), ['old']);
+  assert.deepEqual((await search('طارق عبد')).map((r) => r.id), ['old']);
+  assert.deepEqual((await search('طارق حسن')).map((r) => r.id), []);
+  assert.deepEqual(reads, { byWord: ['1:طار'], whole: 0, docs: 1 });
+  assert.equal(isSearchCapped({ serviceId: '1', query: 'طار' }), false);
+
+  assert.equal((await search('محمود')).length, KEYWORD_SEARCH_LIMIT);
+  assert.equal(isSearchCapped({ serviceId: '1', query: 'محمود' }), true);
+  setKeywordFetcher(null);
+});
+
+test('A service that is not prepared yet is still searched the old way', async () => {
+  const reads = useKeywords([person('a', '2', 'طارق علي')], ['1']);
+  const found = await searchRequests({ serviceId: '2', query: 'طارق', loadedRequests: [], hasMore: true });
+  assert.deepEqual(found.map((r) => r.id), ['a']);
+  assert.deepEqual([reads.whole, reads.byWord.length], [1, 0]);
+  setKeywordFetcher(null);
+});
+
+test('Searching every service finds old requests, and a changed status shows in the results', async () => {
+  const all = Array.from({ length: 12 }, (_, i) => String(i + 1));
+  const docs = [person('a', '3', 'طارق علي'), person('b', '9', 'طارق علي')];
+  const reads = useKeywords(docs, all);
+  const search = (statusFilter: 'all' | 'completed') =>
+    searchRequests({ serviceId: 'all', query: 'طارق', loadedRequests: [], hasMore: true, statusFilter });
+  assert.deepEqual((await search('all')).map((r) => r.id).sort(), ['a', 'b']);
+  assert.equal(reads.byWord.length, 12);
+  assert.equal(reads.whole, 0);
+
+  assert.equal((await search('completed')).length, 2);
+  updateSearchCacheItem({ ...docs[0], status: 'rejected' } as ServiceRequest);
+  assert.deepEqual((await search('completed')).map((r) => r.id), ['b']);
+  removeSearchCacheItem('b', '9');
+  assert.deepEqual((await search('all')).map((r) => r.id), ['a']);
+  setKeywordFetcher(null);
+});
+
+test('Arabic digits find a national ID and a phone', () => {
+  const req = { id: 'x', serviceId: '1', data: { national_id: '29901011234567', whatsapp_number: '01012345678' } } as unknown as ServiceRequest;
+  assert.equal(matchesRequest(req, '٢٩٩٠١'), true);
+  assert.equal(matchesRequest(req, '٠١٠١٢'), true);
 });

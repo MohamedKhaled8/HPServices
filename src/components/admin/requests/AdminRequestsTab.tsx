@@ -372,6 +372,7 @@ export const AdminRequestsTab: React.FC<AdminRequestsTabProps> = ({
     isDbSearching,
     searchResults,
     matchCount,
+    isCapped: isSearchCapped,
     hasMoreSearchResults,
     loadMoreSearchResults
   } = useRequestsSearch({
@@ -2086,7 +2087,7 @@ export const AdminRequestsTab: React.FC<AdminRequestsTabProps> = ({
                   <Search size={20} className="search-icon" />
                   <input
                     type="text"
-                    placeholder="ابحث في جميع بيانات الطلبات (الاسم، الرقم القومي، الهاتف، العنوان، الحالة...)"
+                    placeholder="ابحث بأول الاسم أو الرقم القومي أو الهاتف أو الإيميل"
                     value={serviceSearchTerm}
                     onChange={(e) => setServiceSearchTerm(e.target.value)}
                     className="search-input"
@@ -2128,6 +2129,7 @@ export const AdminRequestsTab: React.FC<AdminRequestsTabProps> = ({
                     ) : (
                       <span style={{ fontWeight: 600, color: '#0f172a' }}>
                         نتائج البحث: {matchCount} طلب
+                        {isSearchCapped && ' (فيه نتائج تانية، كمّل الاسم أو الرقم عشان تظهر)'}
                       </span>
                     )}
                   </div>

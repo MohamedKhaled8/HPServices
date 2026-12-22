@@ -37,6 +37,7 @@ import { useAdminUsers } from './useAdminUsers';
 import { useRequestsStats } from './useRequestsStats';
 import { useHybridRequestsPagination } from './useHybridRequestsPagination';
 import { type RequestStatusFilter } from '../utils/requestsPaginationCore';
+import { searchKeywordsField } from '../modules/requestSearch/searchIndex';
 import { collectMissingStudentIds } from '../utils/studentLookup';
 import { syncFinalReviewEntitlements } from '../modules/finalReviewVideos/infrastructure/videoAccessClient';
 import { executeAutoFixPlaceholderOrders } from '../services/adminAutoFixService';
@@ -319,7 +320,7 @@ export function useAdminDashboard({ onBack }: UseAdminDashboardOptions = {}) {
             enrichWrites.push(
               setDoc(
                 doc(db, `serviceRequests_${serviceId}`, req.id!),
-                { data: merged, updatedAt: serverTimestamp() },
+                { data: merged, ...searchKeywordsField(merged), updatedAt: serverTimestamp() },
                 { merge: true }
               )
             );

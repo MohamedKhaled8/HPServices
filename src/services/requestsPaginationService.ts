@@ -6,6 +6,8 @@ import {
   limit,
   startAfter,
   getDocs,
+  getDoc,
+  doc,
   getCountFromServer,
   onSnapshot,
   Timestamp,
@@ -19,10 +21,13 @@ import { logger } from '../utils/logger';
 import {
   RequestStatusFilter,
   NEW_REQUEST_STATUSES,
+  PROCESSED_REQUEST_STATUSES,
   mergeAndDeduplicateRequests,
   matchesStatusAndDateFilter,
   sortRequestsByPriorityAndDate
 } from '../utils/requestsPaginationCore';
+
+import { findMissingStatus } from '../modules/requestSearch/missingStatus';
 
 export type { RequestStatusFilter };
 export { mergeAndDeduplicateRequests };
@@ -301,11 +306,10 @@ const fetchUnorderedPrimaryDocs = async (
   serviceId: string,
   statusFilter: RequestStatusFilter,
   dateFrom?: string,
-  dateTo?: string,
-  scanAllDocs: boolean = false
+  dateTo?: string
 ): Promise<ServiceRequest[]> => {
   const coll = collection(db, `serviceRequests_${serviceId}`);
-  const sc = scanAllDocs ? null : buildStatusConstraint(statusFilter);
+  const sc = buildStatusConstraint(statusFilter);
   const q = sc ? query(coll, sc) : query(coll);
   const snap = await getDocs(q);
   const filtered = snap.docs
@@ -314,34 +318,67 @@ const fetchUnorderedPrimaryDocs = async (
   return sortRequestsByPriorityAndDate(filtered, statusFilter);
 };
 
+const missingStatusStorageKey = (serviceId: string) => `hp_requests_missing_status_${serviceId}`;
+
 /**
- * Checks whether `serviceRequests_${serviceId}` has documents with missing/legacy `status`
- * (which Firestore `where('status', 'in', ...)` cannot match) when `statusFilter === 'new'`.
+ * The requests of a service saved without a known status. They count as new, but no `status` filter
+ * can match them, so they are fetched on their own (see findMissingStatus).
  */
-const countPrimaryMissingStatusNewDocs = async (
-  serviceId: string,
-  knownInCount: number
-): Promise<boolean> => {
+const fetchMissingStatusRequests = async (serviceId: string): Promise<ServiceRequest[]> => {
   const coll = collection(db, `serviceRequests_${serviceId}`);
+  const knownStatuses = [...PROCESSED_REQUEST_STATUSES, ...NEW_REQUEST_STATUSES, ''];
   try {
-    const [totalSnap, compSnap, rejSnap, subSnap, recSnap] = await Promise.all([
-      getCountFromServer(query(coll)),
-      getCountFromServer(query(coll, where('status', '==', 'completed'))),
-      getCountFromServer(query(coll, where('status', '==', 'rejected'))),
-      getCountFromServer(query(coll, where('status', '==', 'submitted'))),
-      getCountFromServer(query(coll, where('status', '==', 'receipt_sent')))
-    ]);
-    const estimatedUnhandled =
-      (totalSnap.data().count || 0) -
-      (compSnap.data().count || 0) -
-      (rejSnap.data().count || 0) -
-      (subSnap.data().count || 0) -
-      (recSnap.data().count || 0);
-    return estimatedUnhandled > knownInCount;
+    return await findMissingStatus<ServiceRequest>({
+      countMissing: async () => {
+        const [total, known] = await Promise.all([
+          getCountFromServer(query(coll)),
+          getCountFromServer(query(coll, where('status', 'in', knownStatuses)))
+        ]);
+        return total.data().count - known.data().count;
+      },
+      fetchByIds: async (ids) => {
+        const snaps = await Promise.all(ids.map((id) => getDoc(doc(coll, id))));
+        return snaps.flatMap((d) => (d.exists() ? [mapDocToRequest(d, serviceId)] : []));
+      },
+      scanAll: async () => (await getDocs(query(coll))).docs.map((d) => mapDocToRequest(d, serviceId)),
+      idOf: (r) => String(r.id),
+      isMissing: (r) => !knownStatuses.includes((r as { status?: string }).status as (typeof knownStatuses)[number]),
+      remembered: () => {
+        try {
+          const ids = JSON.parse(window.localStorage.getItem(missingStatusStorageKey(serviceId)) || 'null');
+          return Array.isArray(ids) ? ids.map(String) : null;
+        } catch {
+          return null;
+        }
+      },
+      remember: (ids) => {
+        try {
+          window.localStorage.setItem(missingStatusStorageKey(serviceId), JSON.stringify(ids));
+        } catch {
+          // Storage is full or blocked: the next visit scans again.
+        }
+      }
+    });
   } catch (err) {
-    logger.warn(`countPrimaryMissingStatusNewDocs notice for service ${serviceId}:`, err);
-    return false;
+    logger.warn(`fetchMissingStatusRequests notice for service ${serviceId}:`, err);
+    return [];
   }
+};
+
+/** Adds the requests without a status to the new ones that a status filter returned. */
+const withMissingStatusRequests = async (
+  serviceId: string,
+  statusFilter: RequestStatusFilter,
+  dateFrom: string | undefined,
+  dateTo: string | undefined,
+  requests: ServiceRequest[]
+): Promise<ServiceRequest[]> => {
+  if (statusFilter !== 'new' && statusFilter !== 'pending') return requests;
+  const missing = (await fetchMissingStatusRequests(serviceId)).filter((r) =>
+    matchesStatusAndDateFilter(r, statusFilter, dateFrom, dateTo)
+  );
+  if (missing.length === 0) return requests;
+  return sortRequestsByPriorityAndDate(mergeAndDeduplicateRequests(requests, missing), statusFilter);
 };
 
 /**
@@ -448,23 +485,19 @@ const fetchSingleStatusPageOnce = async (
     const snap = await getDocs(q);
     const hasMore = snap.docs.length > pageSize;
     const docsToUse = hasMore ? snap.docs.slice(0, pageSize) : snap.docs;
-    const items = docsToUse.map((d) => mapDocToRequest(d, serviceId));
+    let items = docsToUse.map((d) => mapDocToRequest(d, serviceId));
     const lastDoc = docsToUse.length > 0 ? docsToUse[docsToUse.length - 1] : null;
 
     // On initial page, guard against documents missing `createdAt` or missing `status` excluded by query
     if (!cursorState && !hasMore) {
       const primaryServerCount = await fetchPrimaryCollectionCount(serviceId, statusFilter, dateFrom, dateTo);
-      const hasMissingStatus =
-        (statusFilter === 'new' || statusFilter === 'pending') && primaryServerCount !== null
-          ? await countPrimaryMissingStatusNewDocs(serviceId, primaryServerCount)
-          : false;
-      if ((primaryServerCount !== null && primaryServerCount > items.length) || hasMissingStatus) {
-        const fullSorted = await fetchUnorderedPrimaryDocs(
+      if (primaryServerCount !== null && primaryServerCount > items.length) {
+        const fullSorted = await withMissingStatusRequests(
           serviceId,
           statusFilter,
           dateFrom,
           dateTo,
-          hasMissingStatus
+          await fetchUnorderedPrimaryDocs(serviceId, statusFilter, dateFrom, dateTo)
         );
         const slice = fullSorted.slice(0, pageSize);
         const fbHasMore = slice.length < fullSorted.length;
@@ -475,6 +508,7 @@ const fetchSingleStatusPageOnce = async (
           fallbackOffset: slice.length
         });
       }
+      items = await withMissingStatusRequests(serviceId, statusFilter, dateFrom, dateTo, items);
     }
 
     return appendLegacyTailIfNeeded(serviceId, statusFilter, dateFrom, dateTo, pageSize, items, {
@@ -1031,28 +1065,16 @@ export const subscribeToFilteredRequestsHead = ({
     if (disposed) return;
     const primaryHasMore = docs.length > pageSize;
     const docsToUse = primaryHasMore ? docs.slice(0, pageSize) : docs;
-    const requests = docsToUse.map((d) => mapDocToRequest(d, serviceId));
+    let requests = docsToUse.map((d) => mapDocToRequest(d, serviceId));
     const lastDoc = docsToUse.length > 0 ? docsToUse[docsToUse.length - 1] : null;
 
-    const hasMissingStatus =
-      countsResolved &&
-      !primaryHasMore &&
-      (statusFilter === 'new' || statusFilter === 'pending') &&
-      knownPrimaryCount !== null
-        ? await countPrimaryMissingStatusNewDocs(serviceId, knownPrimaryCount)
-        : false;
-
-    if (
-      countsResolved &&
-      !primaryHasMore &&
-      ((knownPrimaryCount !== null && knownPrimaryCount > requests.length) || hasMissingStatus)
-    ) {
-      const fullSorted = await fetchUnorderedPrimaryDocs(
+    if (countsResolved && !primaryHasMore && knownPrimaryCount !== null && knownPrimaryCount > requests.length) {
+      const fullSorted = await withMissingStatusRequests(
         serviceId,
         statusFilter,
         dateFrom,
         dateTo,
-        hasMissingStatus
+        await fetchUnorderedPrimaryDocs(serviceId, statusFilter, dateFrom, dateTo)
       );
       if (disposed) return;
       const slice = fullSorted.slice(0, pageSize);
@@ -1070,6 +1092,12 @@ export const subscribeToFilteredRequestsHead = ({
         paginationState: { mode: 'single', single: enriched.state }
       });
       return;
+    }
+
+    if (countsResolved && !primaryHasMore) {
+      requests = await withMissingStatusRequests(serviceId, statusFilter, dateFrom, dateTo, requests);
+      // A newer list may have arrived while these were fetched.
+      if (disposed || docs !== lastPrimarySnapDocs) return;
     }
 
     if (!primaryHasMore && knownLegacyCount > 0) {

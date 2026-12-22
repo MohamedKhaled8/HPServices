@@ -8,6 +8,7 @@ import {
   isPlaceholderOrderData,
   orderNeedsAutoFix
 } from './cloudinaryRestoreService';
+import { searchKeywordsField } from '../modules/requestSearch/searchIndex';
 import { logger } from '../utils/logger';
 
 export interface RunAutoFixOptions {
@@ -86,7 +87,7 @@ export async function executeAutoFixPlaceholderOrders({
     writeBatch.push(
       setDoc(
         doc(db, `serviceRequests_${serviceId}`, req.id),
-        { data: merged, updatedAt: serverTimestamp() },
+        { data: merged, ...searchKeywordsField(merged), updatedAt: serverTimestamp() },
         { merge: true }
       ).then(() => {
         fixedRequestIdsRef.current.add(req.id!);
