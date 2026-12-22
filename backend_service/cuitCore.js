@@ -63,6 +63,13 @@ function earliestAppointment(options, after = '') {
     );
 }
 
+/**
+ * Every applicant is registered with this address and governorate, whatever the student's profile says:
+ * profiles often have no address, and the site refuses to finish the registration without one.
+ */
+const FIXED_ADDRESS = 'القاهرة';
+const FIXED_GOVERNORATE = 'القاهرة';
+
 /** Cleans a student's data for the site; `errors` lists, in Arabic, what the admin must fix first. */
 function prepareApplicant(data) {
     const name = String(data.fullNameEnglish || '').replace(/[^a-zA-Z\s]/g, ' ').replace(/\s+/g, ' ').trim()
@@ -75,16 +82,13 @@ function prepareApplicant(data) {
         phone,
         ssn,
         birthDate: birthDateFromNationalId(ssn),
-        // The site accepts letters and digits only.
-        address: String(data.address || '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim(),
-        govId: governorateId(data.governorate)
+        address: FIXED_ADDRESS,
+        govId: governorateId(FIXED_GOVERNORATE)
     };
     const errors = [];
     if (name.split(' ').length < 3) errors.push('الاسم بالإنجليزي لازم يكون ثلاثي أو رباعي');
     if (!applicant.birthDate) errors.push('الرقم القومي غير صحيح');
     if (!/^01[0125]\d{8}$/.test(phone)) errors.push('رقم الموبايل غير صحيح');
-    if (!applicant.address) errors.push('العنوان ناقص');
-    if (!applicant.govId) errors.push(`محافظة السكن ناقصة أو غير موجودة في الموقع (${data.governorate || 'فارغة'})`);
     return { applicant, errors };
 }
 
@@ -130,6 +134,26 @@ function planNewRequest(rows, retake) {
     return { add: true };
 }
 
+/**
+ * Reads a DNS-over-HTTPS answer for a domain's MX records. Only a clear "no such domain" (3) or "no mail records"
+ * counts as no; a failed lookup must not discard a good mailbox.
+ */
+const hasMailRecords = (answer) => {
+    if (answer?.Status === 3) return false;
+    if (answer?.Status === 0) return (answer.Answer || []).some((r) => r.type === 15);
+    return true;
+};
+
+/** The visible text of an HTML email; styles go first because a colour like #333333 looks like a 6-digit code. */
+const htmlToText = (html) =>
+    String(html || '')
+        .replace(/<(style|script|head)\b[\s\S]*?<\/\1>/gi, ' ')
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/&nbsp;/gi, ' ')
+        .replace(/&#?\w+;/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+
 /** A 7-13 digit number that the page itself labels as the payment code; '' when there is none. */
 function findPaymentCode(text) {
     const m = normalizeArabic(text).match(
@@ -139,7 +163,7 @@ function findPaymentCode(text) {
 }
 
 module.exports = {
-    findPaymentCode, SERVICE_TYPES, requestModules, siteRequestIdFrom, planNewRequest,
-    CUIT_EXAMS, normalizeArabic, birthDateFromNationalId, governorateId, parseArabicDate,
+    findPaymentCode, hasMailRecords, htmlToText, SERVICE_TYPES, requestModules, siteRequestIdFrom, planNewRequest,
+    CUIT_EXAMS, FIXED_ADDRESS, FIXED_GOVERNORATE, normalizeArabic, birthDateFromNationalId, governorateId, parseArabicDate,
     earliestAppointment, prepareApplicant, examLanguageLabel
 };

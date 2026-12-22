@@ -83,16 +83,10 @@ export function applyOnCuit(
   const requestId = request.id || '';
   return once(requestId, async () => {
     const rd = request.data || {};
-    const profileAddress = student?.address;
-    const parts = profileAddress && typeof profileAddress === 'object' ? profileAddress : null;
     const applicant = {
       fullNameEnglish: rd.full_name_english || student?.vehicleNameEnglish || student?.fullNameEnglish || '',
       nationalID: rd.national_id || student?.nationalID || '',
-      phone: rd.whatsapp_number || student?.whatsappNumber || '',
-      address: parts
-        ? [parts.building, parts.street, parts.city].filter(Boolean).join(' ')
-        : String(profileAddress || ''),
-      governorate: parts?.governorate || ''
+      phone: rd.whatsapp_number || student?.whatsappNumber || ''
     };
 
     const record: CuitRecord = { ...(await getCuitRecord(requestId)) };
@@ -118,10 +112,14 @@ export function applyOnCuit(
       }
     }
     // A reused account may have no mailbox password; it logs in with its access code and needs no mailbox.
-    if (!record.cuitAccessCode && (!record.cuitEmail || !record.cuitMailPassword)) {
-      onProgress('جاري إنشاء إيميل للطالب…');
-      const box = await callStep<{ email: string; mailPassword: string }>('mailbox', requestId);
-      await save({ cuitEmail: box.email, cuitMailPassword: box.mailPassword });
+    // The server returns the saved mailbox if it still receives mail, and a new one if its domain has stopped.
+    if (!record.cuitAccessCode) {
+      onProgress('جاري تجهيز إيميل الطالب…');
+      const box = await callStep<{ email: string; mailPassword: string }>('mailbox', requestId, {
+        email: record.cuitEmail,
+        mailPassword: record.cuitMailPassword
+      });
+      if (box.email !== record.cuitEmail) await save({ cuitEmail: box.email, cuitMailPassword: box.mailPassword });
     }
     if (!record.cuitAccessCode) {
       onProgress('جاري تسجيل الطالب على موقع التحول الرقمي…');

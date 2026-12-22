@@ -11,6 +11,8 @@ const core = require('./cuitCore');
 
 const SITE = (process.env.CUIT_SITE_URL || 'https://cuit.scu.eg').replace(/\/$/, '');
 const MAIL_API = 'https://api.mail.tm';
+const BACKUP_MAIL_API = 'https://api.guerrillamail.com/ajax.php';
+const BACKUP_MAIL_DOMAIN = 'guerrillamail.com';
 const SADAT_UNIVERSITY_ID = '30';
 const CENTER_NAME = 'مركز نظم وتكنولوجيا المعلومات';
 
@@ -19,7 +21,7 @@ class CuitError extends Error {}
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// ---------- mailbox (mail.tm) ----------
+// ---------- mailbox (mail.tm, or Guerrilla Mail while mail.tm has no working .com domain) ----------
 
 async function mailApi(pathname, { method = 'GET', body, token } = {}) {
     const res = await fetch(MAIL_API + pathname, {
@@ -39,20 +41,67 @@ async function mailApi(pathname, { method = 'GET', body, token } = {}) {
     return Array.isArray(json) ? json : json['hydra:member'] || json;
 }
 
-async function createMailbox() {
-    const domains = (await mailApi('/domains')).filter((d) => d.isActive !== false && /\.com$/i.test(d.domain));
-    if (!domains.length) throw new CuitError('خدمة الإيميل لا توفر دومين ‎.com حاليًا.');
+/** Guerrilla Mail has no password: a session reads whatever address it is set to. */
+async function backupMailApi(f, params = {}) {
+    const res = await fetch(`${BACKUP_MAIL_API}?${new URLSearchParams({ f, ...params })}`, {
+        signal: AbortSignal.timeout(20000)
+    }).catch(() => null);
+    if (!res?.ok) throw new CuitError('خدمة الإيميل الاحتياطية لا ترد حاليًا. جرّب بعد دقائق.');
+    return res.json();
+}
+
+/** The exam site refuses an address whose domain no longer exists. mail.tm can keep listing such a domain. */
+async function domainReceivesMail(domain) {
+    // Asked over HTTPS because Node's own DNS client is not available on every machine this runs on.
+    const answer = await fetch(`https://dns.google/resolve?type=MX&name=${encodeURIComponent(domain)}`, {
+        signal: AbortSignal.timeout(10000)
+    }).then((r) => (r.ok ? r.json() : null), () => null).catch(() => null);
+    return core.hasMailRecords(answer);
+}
+
+/** Returns the student's saved mailbox while it still works, otherwise a new one. */
+async function createMailbox({ email, mailPassword } = {}) {
+    if (email && mailPassword && (await domainReceivesMail(email.split('@')[1]))) return { email, mailPassword };
     // Letters and digits only: addresses with dots could be created but not opened.
-    const address = `st${crypto.randomBytes(5).toString('hex')}@${domains[0].domain}`;
+    const user = `st${crypto.randomBytes(5).toString('hex')}`;
+    const listed = await mailApi('/domains').catch(() => []);
+    let domain = '';
+    for (const d of listed) {
+        if (d.isActive !== false && /\.com$/i.test(d.domain) && (await domainReceivesMail(d.domain))) {
+            domain = d.domain;
+            break;
+        }
+    }
+    if (!domain) {
+        await backupMailApi('set_email_user', { email_user: user, lang: 'en' });
+        return { email: `${user}@${BACKUP_MAIL_DOMAIN}`, mailPassword: 'none' };
+    }
+    const address = `${user}@${domain}`;
     const password = crypto.randomBytes(12).toString('hex');
     const account = await mailApi('/accounts', { method: 'POST', body: { address, password } });
     await mailApi('/token', { method: 'POST', body: { address: account.address, password } });
     return { email: account.address, mailPassword: password };
 }
 
-async function openMailbox({ email, mailPassword }) {
+/** `ids` lists the inbox; `text` returns one message as plain text. */
+async function connectMailbox({ email, mailPassword }) {
+    const [user, domain] = email.split('@');
+    if (domain === BACKUP_MAIL_DOMAIN) {
+        const { sid_token } = await backupMailApi('set_email_user', { email_user: user, lang: 'en' });
+        return {
+            ids: async () => ((await backupMailApi('check_email', { seq: 0, sid_token })).list || []).map((m) => m.mail_id),
+            text: async (id) => core.htmlToText((await backupMailApi('fetch_email', { email_id: id, sid_token })).mail_body)
+        };
+    }
     const { token } = await mailApi('/token', { method: 'POST', body: { address: email, password: mailPassword } });
-    const ids = async () => (await mailApi('/messages', { token })).map((m) => m.id);
+    return {
+        ids: async () => (await mailApi('/messages', { token })).map((m) => m.id),
+        text: async (id) => String((await mailApi(`/messages/${id}`, { token })).text || '')
+    };
+}
+
+async function openMailbox(account) {
+    const { ids, text } = await connectMailbox(account);
     const seen = new Set(await ids());
     return {
         async waitForCode(timeoutMs = 120000) {
@@ -61,8 +110,7 @@ async function openMailbox({ email, mailPassword }) {
                 for (const id of await ids()) {
                     if (seen.has(id)) continue;
                     seen.add(id);
-                    const message = await mailApi(`/messages/${id}`, { token });
-                    const code = String(message.text || '').match(/\b\d{6}\b/);
+                    const code = (await text(id)).match(/\b\d{6}\b/);
                     if (code) return code[0];
                 }
                 await sleep(3000);
@@ -384,4 +432,4 @@ function runCuitStep(step, data) {
     return run;
 }
 
-module.exports = { checkReachable, runCuitStep, isCuitStep: (s) => Object.hasOwn(STEPS, s), CuitError, fillRegistration };
+module.exports = { checkReachable, runCuitStep, openMailbox, isCuitStep: (s) => Object.hasOwn(STEPS, s), CuitError, fillRegistration };
