@@ -1,7 +1,6 @@
 import { auth } from '../../../config/firebase.ts';
 import { getGoogleDriveAccessToken } from '../../../services/googleDriveService.ts';
 import type {
-  AdminAttemptRecord,
   ExamDocument,
   ExamIndexEntry,
   ExamQuestion,
@@ -200,23 +199,6 @@ export const examsApiClient = {
     const q = examId ? `&examId=${encodeURIComponent(examId)}` : '';
     const data = await requestJson<{ attempts: StudentAttemptSummary[] }>(
       `/api/exams?action=myAttempts${q}`,
-      { method: 'GET', headers }
-    );
-    return data.attempts;
-  },
-
-  async listAdminAttempts(filters?: {
-    examId?: string;
-    studentId?: string;
-    videoFolderKey?: string;
-  }): Promise<AdminAttemptRecord[]> {
-    const headers = await getAuthHeaders(true);
-    const params = new URLSearchParams({ action: 'listAttempts' });
-    if (filters?.examId) params.set('examId', filters.examId);
-    if (filters?.studentId) params.set('studentId', filters.studentId);
-    if (filters?.videoFolderKey) params.set('videoFolderKey', filters.videoFolderKey);
-    const data = await requestJson<{ attempts: AdminAttemptRecord[] }>(
-      `/api/exams?${params.toString()}`,
       { method: 'GET', headers }
     );
     return data.attempts;

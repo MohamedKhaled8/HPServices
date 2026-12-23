@@ -706,26 +706,3 @@ export async function listStudentAttemptsFromSupabase(
   if (res.error) throw mapSupabaseError(res.error, 'listStudentAttempts');
   return (res.data || []) as ExamAttemptRow[];
 }
-
-export async function listAdminAttemptsFromSupabase(filters: {
-  examId?: string;
-  studentId?: string;
-  videoFolderKey?: string;
-  limit?: number;
-}): Promise<ExamAttemptRow[]> {
-  const sb = getSupabaseAdminClient();
-  const limit = Math.min(Math.max(filters.limit || 200, 1), 500);
-  let query = sb
-    .from('exam_attempts')
-    .select('*')
-    .order('submitted_at', { ascending: false })
-    .limit(limit);
-
-  if (filters.examId) query = query.eq('exam_id', filters.examId);
-  if (filters.studentId) query = query.eq('student_id', filters.studentId);
-  if (filters.videoFolderKey) query = query.eq('video_folder_key', filters.videoFolderKey);
-
-  const res = await query;
-  if (res.error) throw mapSupabaseError(res.error, 'listAdminAttempts');
-  return (res.data || []) as ExamAttemptRow[];
-}

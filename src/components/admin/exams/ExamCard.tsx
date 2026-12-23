@@ -9,7 +9,6 @@ import {
   AlertTriangle,
   FileText,
   CheckCircle2,
-  BarChart3,
 } from 'lucide-react';
 import type { ExamIndexEntry } from '../../../modules/exams/domain/types.ts';
 
@@ -21,7 +20,6 @@ interface ExamCardProps {
   onTogglePublish: (exam: ExamIndexEntry) => void;
   onLink: (exam: ExamIndexEntry) => void;
   onUnlink: (exam: ExamIndexEntry) => void;
-  onViewResults: (exam: ExamIndexEntry) => void;
   onDelete: (exam: ExamIndexEntry) => void;
 }
 
@@ -33,7 +31,6 @@ export const ExamCard: React.FC<ExamCardProps> = ({
   onTogglePublish,
   onLink,
   onUnlink,
-  onViewResults,
   onDelete,
 }) => {
   return (
@@ -99,9 +96,6 @@ export const ExamCard: React.FC<ExamCardProps> = ({
         <button type="button" className="frv-btn frv-btn--secondary" disabled={busy} onClick={() => onTogglePublish(exam)}>
           {exam.isPublished ? <EyeOff size={14} /> : <Eye size={14} />}
           {exam.isPublished ? 'إخفاء' : 'نشر'}
-        </button>
-        <button type="button" className="frv-btn frv-btn--secondary" disabled={busy} onClick={() => onViewResults(exam)}>
-          <BarChart3 size={14} /> النتائج
         </button>
         <button
           type="button"

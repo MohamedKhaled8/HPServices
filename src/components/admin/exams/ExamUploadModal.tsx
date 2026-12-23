@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { UploadCloud, X, Loader2, AlertTriangle, CheckCircle2 } from 'lucide-react';
 import type { ExamDocument, ExamParseResult } from '../../../modules/exams/domain/types.ts';
+import { validateExamForPublish } from '../../../modules/exams/domain/grading.ts';
 import { ACCEPTED_EXAM_INPUT, parseExamFile } from '../../../modules/exams/parsers/index.ts';
 import { examsApiClient, uploadOriginalExamToDrive } from '../../../modules/exams/infrastructure/examsApiClient.ts';
 
@@ -61,7 +62,8 @@ export const ExamUploadModal: React.FC<ExamUploadModalProps> = ({
         lastDoc = await examsApiClient.createExam({
           title: title.trim() || file.name, folderCode, examFolderId,
           sourceFileName: file.name, sourceFileType: file.type || file.name.split('.').pop() || '',
-          originalFileId, questions: parsed.questions, parseWarnings, isPublished: false,
+          originalFileId, questions: parsed.questions, parseWarnings,
+          isPublished: validateExamForPublish({ title: title.trim() || file.name, questions: parsed.questions }).length === 0,
           ...(parsed.page ? { settings: { page: parsed.page } } : {}),
         });
       }
@@ -108,7 +110,7 @@ export const ExamUploadModal: React.FC<ExamUploadModalProps> = ({
               <CheckCircle2 size={14} color="#10b981" />
               <span><strong>{item.file.name}:</strong> {item.parsed.questions.length} سؤال مستخرج</span>
             </div>
-            {item.parsed.page && <div style={{ color: '#047857' }}>هيظهر للطالب بنفس شكل الملف، ومن غير تسجيل درجات.</div>}
+            {item.parsed.page && <div style={{ color: '#047857' }}>هيظهر للطالب بنفس شكل الملف، ودرجته تتسجل في حسابه هو بس.</div>}
             {item.parsed.limitationError && (
               <div style={{ color: '#b45309', display: 'flex', gap: '6px' }}>
                 <AlertTriangle size={15} /> <span>{item.parsed.limitationError}</span>

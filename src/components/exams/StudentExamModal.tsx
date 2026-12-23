@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { X, Loader2 } from 'lucide-react';
 import type { ExamSubmissionResult, StudentExamPayload } from '../../modules/exams/domain/types.ts';
 import { examsApiClient } from '../../modules/exams/infrastructure/examsApiClient.ts';
@@ -65,6 +65,11 @@ export const StudentExamModal: React.FC<StudentExamModalProps> = ({ examId, onCl
     }
   };
 
+  const savePageResult = useCallback(
+    (pageAnswers: Record<string, string[]>, id: string) => examsApiClient.submit(examId, pageAnswers, id),
+    [examId]
+  );
+
   const handleRetake = () => {
     setResult(null);
     setAnswers({});
@@ -74,7 +79,7 @@ export const StudentExamModal: React.FC<StudentExamModalProps> = ({ examId, onCl
   };
 
   if (exam?.page && exam.pageQuestions) {
-    return <ExamPageModal title={exam.title} page={exam.page} questions={exam.pageQuestions} onClose={onClose} />;
+    return <ExamPageModal title={exam.title} page={exam.page} questions={exam.pageQuestions} onClose={onClose} onSubmit={savePageResult} />;
   }
 
   return (

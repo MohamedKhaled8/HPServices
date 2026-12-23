@@ -2,13 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { extractScriptQuestions, findQuestionList } from '../parsers/scriptQuestions.ts';
 import { sanitizeQuestionsInput, stripAnswerKeyForStudent, type ExamDocument } from '../../../../api/_examsTypes.ts';
-import { buildExamPage } from './examPage.ts';
+import { buildExamPage, readExamPageAnswers } from './examPage.ts';
 
 const list = `[{"category": "أولاً", "question": "س1", "options": ["أ", "ب"], "answer": 0, "explanation": "شرح </b>"}, {"category": "ثانياً", "question": "س2", "options": ["صواب", "خطأ"], "answer": 1, "explanation": "ش2"}]`;
 const before = '<!DOCTYPE html><html><head><style>body{color:red}</style></head><body><h1>عنوان</h1><input id="studentName"><script>const questions = ';
 const after = ';\nrender();</script></body></html>';
 const html = before + list + after;
-const read = (page: string | null) => findQuestionList(page!)!.items as any[];
+const read = (page: string | null) => findQuestionList(page!.replace('window.__examQuestions(', ''))!.items as any[];
 const fromFile = () => sanitizeQuestionsInput(extractScriptQuestions([`const questions = ${list};`]));
 
 test('keeps everything in the page, also after the server saved its questions', () => {
@@ -27,6 +27,13 @@ test('uses the answers, texts, order and new questions of the dashboard', () => 
   const items = read(buildExamPage(html, [two, added, one]));
   assert.deepEqual(items.map((i) => [i.question, i.answer, i.category]), [['س2', 1, 'ثانياً'], ['جديد', -1, 'ثانياً'], ['س1 معدل', 1, 'أولاً']]);
   assert.equal(items[1].explanation, '');
+});
+
+test('reads the chosen options only from a well-formed message', () => {
+  const [one, two] = fromFile();
+  assert.deepEqual(readExamPageAnswers({ examAnswers: { 0: [1], 1: [7, 'x'] } }, [one, two]), { [one.id]: [one.choices[1].id], [two.id]: [] });
+  assert.equal(readExamPageAnswers({ examAnswers: null }, [one]), null);
+  assert.equal(readExamPageAnswers('hello', [one]), null);
 });
 
 test('other pages keep the normal view', () => {

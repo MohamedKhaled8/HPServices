@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { FileQuestion, UploadCloud, PlusCircle, Loader2, RefreshCw, BarChart3 } from 'lucide-react';
+import { FileQuestion, UploadCloud, PlusCircle, Loader2, RefreshCw } from 'lucide-react';
 import type { ExamDocument, ExamIndexEntry } from '../../../modules/exams/domain/types.ts';
 import { examsApiClient } from '../../../modules/exams/infrastructure/examsApiClient.ts';
 import { useFinalReviewVideos } from '../../../modules/finalReviewVideos/application/useFinalReviewVideos.ts';
@@ -10,7 +10,6 @@ import { ExamManualCreateModal } from './ExamManualCreateModal.tsx';
 import { ExamEditor } from './ExamEditor.tsx';
 import { ExamLinkFolderModal } from './ExamLinkFolderModal.tsx';
 import { ExamPreviewModal } from './ExamPreviewModal.tsx';
-import { ExamAttemptsAdminModal } from './ExamAttemptsAdminModal.tsx';
 import '../../../styles/FinalReviewVideos.css';
 import '../../../styles/ExamsSystem.css';
 
@@ -25,7 +24,6 @@ const ExamsTab: React.FC<ExamsTabProps> = ({ showAlert, showConfirm }) => {
   const [busy, setBusy] = useState(false);
   const [uploadOpen, setUploadOpen] = useState(false);
   const [manualOpen, setManualOpen] = useState(false);
-  const [resultsExamId, setResultsExamId] = useState<string | null>(null);
   const [editingExam, setEditingExam] = useState<ExamDocument | null>(null);
   const [previewExam, setPreviewExam] = useState<ExamDocument | null>(null);
   const [linkingExam, setLinkingExam] = useState<ExamIndexEntry | null>(null);
@@ -66,7 +64,6 @@ const ExamsTab: React.FC<ExamsTabProps> = ({ showAlert, showConfirm }) => {
         {!editingExam && (
           <div className="exams-header-actions">
             <button type="button" className="frv-btn frv-btn--secondary" disabled={loading} onClick={loadExams}><RefreshCw size={15} /> تحديث</button>
-            <button type="button" className="frv-btn frv-btn--secondary" onClick={() => setResultsExamId('')}><BarChart3 size={15} /> نتائج الطلاب</button>
             <button type="button" className="frv-btn frv-btn--secondary" onClick={() => setManualOpen(true)}><PlusCircle size={15} /> إنشاء امتحان</button>
             <button type="button" className="frv-btn frv-btn--primary" onClick={() => setUploadOpen(true)}><UploadCloud size={15} /> رفع امتحان</button>
           </div>
@@ -93,7 +90,6 @@ const ExamsTab: React.FC<ExamsTabProps> = ({ showAlert, showConfirm }) => {
               onTogglePublish={handleTogglePublish}
               onLink={setLinkingExam}
               onUnlink={handleUnlink}
-              onViewResults={(e) => setResultsExamId(e.id)}
               onDelete={handleDelete}
             />
           ))}
@@ -110,7 +106,6 @@ const ExamsTab: React.FC<ExamsTabProps> = ({ showAlert, showConfirm }) => {
       )}
       {linkingExam && <ExamLinkFolderModal exam={linkingExam} folders={folders} allExams={exams} onClose={() => setLinkingExam(null)} onConfirmLink={async (fId, fName) => setExams(await examsApiClient.linkFolder(linkingExam.id, fId, fName))} />}
       {previewExam && <ExamPreviewModal exam={previewExam} onClose={() => setPreviewExam(null)} />}
-      {resultsExamId !== null && <ExamAttemptsAdminModal exams={exams} initialExamId={resultsExamId} onClose={() => setResultsExamId(null)} />}
     </div>
   );
 };

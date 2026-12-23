@@ -17,7 +17,7 @@ export interface ExamQuestion {
 
 export interface ExamSettings {
   randomizeOrder?: boolean;
-  /** The uploaded HTML page, shown to students as it is. Such an exam records no attempts. */
+  /** The uploaded HTML page, shown to students as it is. */
   page?: string;
   [key: string]: unknown;
 }

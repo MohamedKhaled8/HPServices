@@ -24,19 +24,22 @@ export const ExamEditor: React.FC<ExamEditorProps> = ({ exam, onBack, onSaved, o
       setError('يجب إدخال عنوان للامتحان.');
       return;
     }
+    const issues = validateExamForPublish({ title: nextTitle, questions: nextQuestions });
     if (exam.isPublished) {
-      const issues = validateExamForPublish({ title: nextTitle, questions: nextQuestions });
       if (issues.length > 0) {
         setError(issues[0]);
         return;
       }
     }
+    // An exam that could not be published before, because it was incomplete, is published once it is complete.
+    // A complete exam that is hidden was hidden on purpose, and stays hidden.
+    const nowComplete = !exam.isPublished && issues.length === 0 && validateExamForPublish(exam).length > 0;
     setSaving(true);
     setError('');
     try {
       const updated = await examsApiClient.updateExam(
         exam.id,
-        { title: nextTitle.trim(), questions: nextQuestions },
+        { title: nextTitle.trim(), questions: nextQuestions, ...(nowComplete ? { isPublished: true } : {}) },
         exam.updatedAt
       );
       onSaved(updated);

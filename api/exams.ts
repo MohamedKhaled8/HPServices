@@ -1,6 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { handleAdminExamAction } from './_examsAdmin.js';
-import { handleListAdminAttempts, handleMyAttempts, handleSubmitExam } from './_examsAttempts.js';
+import { handleMyAttempts, handleSubmitExam } from './_examsAttempts.js';
 import { requireAdmin, verifyExamUser } from './_examsAuth.js';
 import {
   getExamByIdFromSupabase,
@@ -82,10 +82,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     requireAdmin(user);
-
-    if (action === 'listAttempts' && req.method === 'GET') {
-      return await handleListAdminAttempts(req, res);
-    }
 
     return await handleAdminExamAction(action, req, res, user);
   } catch (err) {

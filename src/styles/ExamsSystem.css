@@ -102,6 +102,24 @@
   direction: rtl;
 }
 
+.exams-page-status {
+  margin-inline-start: auto;
+  flex-shrink: 0;
+  font-size: 0.82rem;
+  color: #475569;
+}
+
+.exams-page-status button {
+  min-height: 44px;
+  padding: 0 8px;
+  border: 0;
+  background: none;
+  color: #c2410c;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
 .exams-page-bar strong {
   min-width: 0;
   overflow: hidden;
@@ -109,7 +127,7 @@
   white-space: nowrap;
 }
 
-.exams-page-bar button {
+.exams-page-close {
   display: grid;
   place-items: center;
   width: 44px;

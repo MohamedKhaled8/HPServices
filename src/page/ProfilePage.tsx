@@ -12,6 +12,7 @@ import {
 import { auth } from '../config/firebase';
 import { normalizeTrackName } from '../utils/trackUtils';
 import { ArrowRight, AlertCircle, CheckCircle } from 'lucide-react';
+import { StudentAttemptsList } from '../components/exams/StudentMyAttemptsModal';
 import '../styles/ProfilePage.css';
 
 interface ProfilePageProps {
@@ -474,6 +475,11 @@ const ProfilePage: React.FC<ProfilePageProps> = ({ onBack }) => {
                 <span className="error-message">{getFieldError('email')}</span>
               )}
             </div>
+          </section>
+
+          <section className="profile-section">
+            <h2>نتائج اختباراتي</h2>
+            <StudentAttemptsList />
           </section>
 
           {isEditing && (

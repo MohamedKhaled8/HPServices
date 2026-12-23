@@ -17,7 +17,7 @@ export interface ExamQuestion {
 
 export interface ExamSettings {
   randomizeOrder?: boolean;
-  /** The uploaded HTML page, shown to students as it is. Such an exam records no attempts. */
+  /** The uploaded HTML page, shown to students as it is. */
   page?: string;
   [key: string]: unknown;
 }
@@ -130,10 +130,4 @@ export interface StudentAttemptSummary {
   totalQuestions: number;
   percentage: number;
   submittedAt: string;
-}
-
-export interface AdminAttemptRecord extends StudentAttemptSummary {
-  studentId: string;
-  studentName: string;
-  studentEmail: string;
 }
