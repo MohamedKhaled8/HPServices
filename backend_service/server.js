@@ -23,6 +23,9 @@ app.use(
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ limit: '50mb', extended: true }));
 
+// Before the telemetry below: one video is many small requests, and each would be recorded there.
+require('./videoRelay').registerVideoRelay(app);
+
 const { registerTelemetryMiddlewareAndRoutes } = require('./telemetryEngine');
 registerTelemetryMiddlewareAndRoutes(app);
 

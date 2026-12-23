@@ -1,6 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AlertCircle, Loader2, ShieldAlert } from 'lucide-react';
-import { requestFinalReviewVideoPlayback } from '../../modules/finalReviewVideos/infrastructure/videoAccessClient';
+import {
+  isSecondServerAnswering,
+  requestFinalReviewVideoPlayback,
+  secondServerOf,
+} from '../../modules/finalReviewVideos/infrastructure/videoAccessClient';
 import { getStaticPublicDriveId } from '../../modules/finalReviewVideos/domain/staticPublicVideos';
 import { toErrorMessage } from '../../utils/errorMessage';
 import '../../styles/FinalReviewVideos.css';
@@ -35,8 +39,9 @@ const ProtectedVideoPlayer: React.FC<ProtectedVideoPlayerProps> = ({
   const [privacyBlur, setPrivacyBlur] = useState<boolean>(false);
   const staticPublicDriveId = getStaticPublicDriveId(videoId);
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const resumeRef = useRef<{ time: number; play: boolean } | null>(null);
+  const resumeRef = useRef<{ time: number; play: boolean; speed: number } | null>(null);
   const lastRecoveryAtRef = useRef<number>(0);
+  const waitTimerRef = useRef<number | undefined>(undefined);
 
   // A chunk failed mid-watch (expired ticket, dropped connection): get a fresh stream
   // ticket and continue from the same second. At most once a minute, so a broken file
@@ -45,8 +50,8 @@ const ProtectedVideoPlayer: React.FC<ProtectedVideoPlayerProps> = ({
     const el = videoRef.current;
     if (!el || Date.now() - lastRecoveryAtRef.current < 60_000) return false;
     lastRecoveryAtRef.current = Date.now();
-    resumeRef.current = { time: el.currentTime || 0, play: !el.paused };
-    requestFinalReviewVideoPlayback(videoId)
+    resumeRef.current = { time: el.currentTime || 0, play: !el.paused, speed: el.playbackRate };
+    requestFinalReviewVideoPlayback(videoId, undefined, true)
       .then((res) => {
         if (res.authorized && res.streamUrl) {
           setStreamUrl(res.streamUrl);
@@ -57,6 +62,33 @@ const ProtectedVideoPlayer: React.FC<ProtectedVideoPlayerProps> = ({
       .catch(() => setError('تعذر تحميل بث الفيديو. تأكد من صلاحية الملف أو أعد المحاولة.'));
     return true;
   };
+
+  const stopWaitWatch = () => {
+    window.clearTimeout(waitTimerRef.current);
+    waitTimerRef.current = undefined;
+  };
+
+  // When the second server goes away, the browser retries silently for over half a minute
+  // before it reports an error. Ask the server after a few seconds and move to the site
+  // if it is gone; if it answers, the wait is only a slow connection.
+  const startWaitWatch = () => {
+    stopWaitWatch();
+    const server = secondServerOf(streamUrl);
+    if (!server) return;
+    const timer = window.setTimeout(async () => {
+      const answering = await isSecondServerAnswering(server);
+      if (waitTimerRef.current !== timer) return;
+      if (answering) startWaitWatch();
+      else recoverStream();
+    }, 4000);
+    waitTimerRef.current = timer;
+  };
+
+  useEffect(() => () => {
+    window.clearTimeout(waitTimerRef.current);
+    waitTimerRef.current = undefined;
+  }, [streamUrl]);
+
   const [watermarkPos, setWatermarkPos] = useState<{ top: string; left: string }>({
     top: '12%',
     left: '10%',
@@ -213,11 +245,16 @@ const ProtectedVideoPlayer: React.FC<ProtectedVideoPlayerProps> = ({
           ref={videoRef}
           className="frv-player-video"
           src={streamUrl || undefined}
+          onLoadStart={startWaitWatch}
+          onWaiting={startWaitWatch}
+          onPlaying={stopWaitWatch}
           onLoadedMetadata={(e) => {
+            stopWaitWatch();
             const resume = resumeRef.current;
             if (!resume) return;
             resumeRef.current = null;
             e.currentTarget.currentTime = resume.time;
+            e.currentTarget.playbackRate = resume.speed;
             if (resume.play) void e.currentTarget.play().catch(() => {});
           }}
           controls

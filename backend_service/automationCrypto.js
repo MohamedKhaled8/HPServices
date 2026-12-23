@@ -212,6 +212,7 @@ module.exports = {
     initFromEnv,
     isEnabled,
     getPublicSpkiPem,
+    decryptEnvelopeToPayload,
     decryptAutomationBodyMiddleware,
     encryptAutomationResponseWithSessionKey
 };

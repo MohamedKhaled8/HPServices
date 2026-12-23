@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { getHmacSecret } from './telemetry/_shared.js';
+import { countVideoBytes, encryptForRelay } from './_videoTraffic.js';
 import type { FinalReviewStreamTokenPayload } from './finalReviewVideoAccess.js';
 
 const FINAL_REVIEW_SERVICE_ID = '8';
@@ -110,10 +111,30 @@ async function getDriveFileMeta(
   return { size, mimeType };
 }
 
+/** For the second server only: where this ticket's file is, encrypted so nobody else can read it. */
+async function sendSourceToRelay(req: VercelRequest, res: VercelResponse) {
+  res.setHeader('Cache-Control', 'no-store');
+  const payload = verifyStreamToken(typeof req.body?.token === 'string' ? req.body.token : '');
+  if (!payload) return res.status(401).json({ error: 'Invalid or expired stream token' });
+  try {
+    const driveToken = await getServerDriveAccessToken();
+    const { size, mimeType } = await getDriveFileMeta(payload.driveFileId, driveToken);
+    if (!(size > 0)) throw new Error('the file has no size');
+    const usableUntil = Math.min(payload.exp, (cachedDriveToken?.expiresAt ?? 0) - 60_000);
+    return res
+      .status(200)
+      .json(await encryptForRelay({ driveFileId: payload.driveFileId, driveToken, size, mimeType, usableUntil }));
+  } catch (err) {
+    console.error('[finalReviewVideoStream] second server:', err instanceof Error ? err.message : String(err));
+    return res.status(502).json({ error: 'Stream error' });
+  }
+}
+
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method === 'OPTIONS') {
     return res.status(200).end();
   }
+  if (req.method === 'POST') return sendSourceToRelay(req, res);
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     return res.status(405).json({ error: 'Method not allowed' });
   }
@@ -175,7 +196,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(driveRes.status).end();
     }
 
-    const buffer = Buffer.from(await driveRes.arrayBuffer());
+    const [body] = await Promise.all([driveRes.arrayBuffer(), countVideoBytes(end - start + 1)]);
+    const buffer = Buffer.from(body);
     const actualEnd = start + buffer.length - 1;
 
     res.setHeader('Content-Length', String(buffer.length));

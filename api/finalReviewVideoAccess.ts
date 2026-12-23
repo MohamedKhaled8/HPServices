@@ -3,6 +3,7 @@ import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { verifyExamUser, type VerifiedExamUser } from './_examsAuth.js';
 import { copyReader, siteCopy, siteReader, type SiteReader } from './_siteDatabase.js';
 import { changeVideoLibrary, readVideoLibrary } from './_videoLibrary.js';
+import { videoStreamUrl } from './_videoTraffic.js';
 import { adminView, isLibraryChange, studentView } from './_videoLibraryTypes.js';
 import {
   applySecurityHeaders,
@@ -190,6 +191,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       action?: string;
       studentIds?: unknown;
       force?: boolean;
+      direct?: boolean;
     };
     const action = sanitizeText(body.action, 32);
     if (action === 'catalog') return res.status(200).json(studentView(await readVideoLibrary()));
@@ -268,7 +270,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     return res.status(200).json({
       authorized: true,
-      streamUrl: `/api/finalReviewVideoStream?token=${encodeURIComponent(streamToken)}`,
+      streamUrl: await videoStreamUrl(streamToken, body.direct === true),
       expiresAt: exp,
       watermarkText: watermarkLabel,
     });

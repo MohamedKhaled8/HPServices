@@ -75,9 +75,11 @@ export function syncFinalReviewEntitlements(studentIds?: Array<string | undefine
   void postAccessAction({ action: 'syncEntitlements', ...(studentIds ? { studentIds: ids } : {}) });
 }
 
+/** `direct`: after a break, take the video from the site itself and not from the second server. */
 export async function requestFinalReviewVideoPlayback(
   videoId: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  direct = false
 ): Promise<VideoPlaybackAuthorization> {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     return {
@@ -103,6 +105,7 @@ export async function requestFinalReviewVideoPlayback(
     body: JSON.stringify({
       videoId,
       serviceId: FINAL_REVIEW_SERVICE_ID,
+      ...(direct ? { direct } : {}),
     }),
     signal,
   });
@@ -126,4 +129,17 @@ export async function requestFinalReviewVideoPlayback(
   }
 
   return data;
+}
+
+/** The second video server's address in a stream link, or null when the site itself sends the video. */
+export function secondServerOf(streamUrl: string | null): string | null {
+  return streamUrl?.startsWith('http') ? new URL(streamUrl).origin : null;
+}
+
+export async function isSecondServerAnswering(origin: string): Promise<boolean> {
+  try {
+    return (await fetch(`${origin}/api/final-review-video/ready`, { signal: AbortSignal.timeout(3000) })).ok;
+  } catch {
+    return false;
+  }
 }
