@@ -203,8 +203,8 @@ export function useAdminDashboard({ onBack }: UseAdminDashboardOptions = {}) {
         return;
       }
       setIsLoading(false);
-      // Fill the Final Review subscription backup once from every approved request
-      // (the server skips this after the first run), so videos survive a Firestore outage.
+      // Compare the list the Final Review videos open from with the approved requests
+      // (the server does it at most once an hour, without Firestore reads).
       syncFinalReviewEntitlements();
     };
 

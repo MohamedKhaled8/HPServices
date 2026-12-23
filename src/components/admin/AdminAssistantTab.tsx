@@ -162,7 +162,7 @@ export const AdminAssistantTab: React.FC<AdminAssistantTabProps> = ({
     setUpdatingRequestId(req.id);
     try {
       await updateServiceRequestStatus(req.id, newStatus, req.serviceId, req.status);
-      if (String(req.serviceId) === FINAL_REVIEW_SERVICE_ID) syncFinalReviewEntitlements([req.studentId]);
+      if (String(req.serviceId) === FINAL_REVIEW_SERVICE_ID) syncFinalReviewEntitlements([req.studentId], newStatus);
       showAlert('تم تحديث حالة الطلب', 'تمت المعالجة بنجاح وتحديث البيانات', 'success');
 
       // Update in message history state

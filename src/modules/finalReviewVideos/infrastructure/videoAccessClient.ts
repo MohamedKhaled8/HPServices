@@ -1,5 +1,6 @@
 import { auth } from '../../../config/firebase.ts';
 import { toErrorMessage } from '../../../utils/errorMessage.ts';
+import { isApprovedRequestStatus } from '../domain/accessPolicy.ts';
 import { FINAL_REVIEW_SERVICE_ID } from '../domain/constants.ts';
 import type { VideoPlaybackAuthorization } from '../domain/types.ts';
 import type { FinalReviewCatalogSnapshot } from '../domain/catalogSnapshot.ts';
@@ -59,20 +60,33 @@ export async function requestVideoLibrary(
   }
 }
 
-/** Whether the server's backup lists the signed-in student as an approved subscriber. */
-export async function fetchFinalReviewSubscriptionFromServer(): Promise<boolean> {
+/** Whether the server's list has the signed-in student as an approved subscriber; null when it did not answer. */
+export async function fetchFinalReviewSubscriptionFromServer(): Promise<boolean | null> {
   const data = await postAccessAction<{ isApprovedSubscriber?: boolean }>({ action: 'status' });
-  return Boolean(data?.isApprovedSubscriber);
+  return data ? Boolean(data.isApprovedSubscriber) : null;
 }
 
+const SYNC_WAITS_MS = [2_000, 10_000, 30_000];
+
 /**
- * Admin only. Updates the subscription backup for these students, or with no ids fills it
- * once from every approved request. Failures are ignored: Firestore stays the source of truth.
+ * Admin only. Writes these students' approval to the list the videos open from, or with no ids
+ * compares the whole list with the approved requests. Tried again when the server does not answer.
  */
-export function syncFinalReviewEntitlements(studentIds?: Array<string | undefined>): void {
+export function syncFinalReviewEntitlements(studentIds?: Array<string | undefined>, newStatus?: string): void {
   const ids = (studentIds || []).filter((id): id is string => Boolean(id));
   if (studentIds && ids.length === 0) return;
-  void postAccessAction({ action: 'syncEntitlements', ...(studentIds ? { studentIds: ids } : {}) });
+  const body = {
+    action: 'syncEntitlements',
+    ...(studentIds ? { studentIds: ids } : {}),
+    ...(isApprovedRequestStatus(newStatus) ? { approved: true } : {}),
+  };
+  void (async () => {
+    for (const wait of [0, ...SYNC_WAITS_MS]) {
+      await new Promise((resolve) => setTimeout(resolve, wait));
+      if (await postAccessAction(body)) return;
+    }
+    console.warn('Final Review approval was not saved to the videos list:', ids.length);
+  })();
 }
 
 /** `direct`: after a break, take the video from the site itself and not from the second server. */

@@ -860,7 +860,7 @@ export const AdminRequestsTab: React.FC<AdminRequestsTabProps> = ({
         handledByCuit = outcome !== 'legacy';
       }
       await updateServiceRequestStatus(requestId, status, serviceId, request?.status);
-      if (String(serviceId) === FINAL_REVIEW_SERVICE_ID) syncFinalReviewEntitlements([request?.studentId]);
+      if (String(serviceId) === FINAL_REVIEW_SERVICE_ID) syncFinalReviewEntitlements([request?.studentId], status);
       updateLocalRequest?.(requestId, { status });
       updateSearchCacheItem({ id: requestId, status, serviceId } as ServiceRequest);
       let studentName = '';

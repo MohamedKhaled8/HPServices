@@ -106,7 +106,8 @@ export function useFinalReviewVideos(options?: {
     }
     let cancelled = false;
     void fetchFinalReviewSubscriptionFromServer().then((ok) => {
-      if (cancelled) return;
+      // No answer is not a "no": keep nothing, so the next visit asks again.
+      if (cancelled || ok === null) return;
       setServerConfirmedSubscription(ok);
       try {
         sessionStorage.setItem(storageKey, JSON.stringify({ ok, at: Date.now() }));

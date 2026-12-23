@@ -1,7 +1,8 @@
 import crypto from 'crypto';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { verifyExamUser, type VerifiedExamUser } from './_examsAuth.js';
-import { copyReader, siteCopy, siteReader, type SiteReader } from './_siteDatabase.js';
+import { copyReader, siteCopy, siteMode, siteReader, type SiteReader } from './_siteDatabase.js';
+import { isEnough, planRepair, type Entitlement, type SavedEntitlement } from './_videoApproval.js';
 import { changeVideoLibrary, readVideoLibrary } from './_videoLibrary.js';
 import { videoStreamUrl } from './_videoTraffic.js';
 import { adminView, isLibraryChange, studentView } from './_videoLibraryTypes.js';
@@ -17,14 +18,12 @@ const FINAL_REVIEW_SERVICE_ID = '8';
 // ticket cut videos off mid-watch. The player also asks for a new one if a chunk fails.
 const STREAM_TOKEN_TTL_MS = 3 * 60 * 60 * 1000; // 3 hours
 const ENTITLEMENT_CACHE_TTL_MS = 60 * 1000; // 60 seconds
-// An approved student is checked against the main database once a day; in between the saved approval is enough.
-const SAVED_APPROVAL_MS = 24 * 60 * 60 * 1000;
 // With its daily limit used up the main database may stay silent instead of refusing.
 const MAIN_DATABASE_WAIT_MS = 6000;
 const SAVED_APPROVAL_WAIT_MS = 3000;
 const RTDB_CACHE_PREFIX = 'finalReview_cache';
-// Bump to fill the entitlement backup again from every approved Final Review request.
-const ENTITLEMENTS_BACKFILL_VERSION = 1;
+const REPAIR_EVERY_MS = 60 * 60 * 1000;
+const REPAIR_MAX_CHECKS = 5;
 const RTDB_KEY_RE = /^[^.#$[\]/]{1,128}$/;
 
 /** Static public Final Review videos (`videoId -> driveFileId`) that bypass Firestore completely. */
@@ -32,49 +31,35 @@ const STATIC_PUBLIC_DRIVE_SOURCES: Record<string, string> = {
   static_edtech_ch1_review: '1p2xw5Q6utWNO2MP0rmFmGmJPWTnM3kQt',
 };
 
-async function readRtdbEntitlement(
-  uid: string
-): Promise<{ isAdmin: boolean; isApprovedSubscriber: boolean; isRecent: boolean } | null> {
-  try {
-    const snap = await withTimeLimit(
-      getTelemetryDb().ref(`${RTDB_CACHE_PREFIX}/entitlements/${uid}`).get(),
-      SAVED_APPROVAL_WAIT_MS
-    );
-    const val = snap.val() as {
-      isAdmin?: boolean;
-      isApprovedSubscriber?: boolean;
-      updatedAt?: number;
-    } | null;
-    // Kept current on every Firestore check and on every admin approval, so it does not expire.
-    if (!val) return null;
-    return {
-      isAdmin: Boolean(val.isAdmin),
-      isApprovedSubscriber: Boolean(val.isApprovedSubscriber),
-      isRecent: Date.now() - Number(val.updatedAt || 0) < SAVED_APPROVAL_MS,
-    };
-  } catch {
-    return null;
-  }
+async function readSavedEntitlement(uid: string): Promise<SavedEntitlement | null> {
+  const snap = await withTimeLimit(
+    getTelemetryDb().ref(`${RTDB_CACHE_PREFIX}/entitlements/${uid}`).get(),
+    SAVED_APPROVAL_WAIT_MS
+  );
+  const val = snap.val() as Partial<SavedEntitlement> | null;
+  if (!val) return null;
+  return {
+    isAdmin: Boolean(val.isAdmin),
+    isApprovedSubscriber: Boolean(val.isApprovedSubscriber),
+    updatedAt: Number(val.updatedAt || 0),
+  };
 }
 
-async function writeRtdbEntitlement(
-  uid: string,
-  isAdmin: boolean,
-  isApprovedSubscriber: boolean
-): Promise<void> {
-  if (!RTDB_KEY_RE.test(uid)) return;
-  try {
-    const entRef = getTelemetryDb().ref(`${RTDB_CACHE_PREFIX}/entitlements/${uid}`);
-    // Mirror revocations too, so the backup never unlocks someone Firestore no longer allows.
-    if (!isAdmin && !isApprovedSubscriber) {
-      await entRef.remove();
-      return;
-    }
-    await entRef.set({ isAdmin, isApprovedSubscriber, updatedAt: Date.now() });
-  } catch {
-    // non-fatal cache write
-  }
+/** Throws when it was not saved. A "no" is saved too, so an older approval in the site's copy cannot unlock someone again. */
+async function saveEntitlement(uid: string, { isAdmin, isApprovedSubscriber }: Entitlement): Promise<void> {
+  await getTelemetryDb()
+    .ref(`${RTDB_CACHE_PREFIX}/entitlements/${uid}`)
+    .set({ isAdmin, isApprovedSubscriber, updatedAt: Date.now() });
+  entitlementCache.delete(uid);
 }
+
+/** While a student waits for a video: the answer is right even when it could not be saved. */
+const rememberEntitlement = (uid: string, answer: Entitlement): Promise<void> =>
+  withTimeLimit(saveEntitlement(uid, answer), SAVED_APPROVAL_WAIT_MS).catch((err) =>
+    console.warn('[finalReviewVideoAccess] list not written:', err instanceof Error ? err.message : err)
+  );
+
+const SUBSCRIBER: Entitlement = { isAdmin: false, isApprovedSubscriber: true };
 
 const entitlementCache = new Map<
   string,
@@ -109,36 +94,45 @@ function isApprovedStatusValue(status: unknown): boolean {
   return normalized === 'completed' || normalized === 'approved';
 }
 
-interface Entitlement {
-  isAdmin: boolean;
-  isApprovedSubscriber: boolean;
-}
-
-/** Whether the student may watch subscriber videos. Asks the main database only without a recent saved approval. */
+/** Whether the student may watch subscriber videos. A student on the list never costs a Firestore read. */
 async function readEntitlement(uid: string): Promise<Entitlement> {
   const now = Date.now();
   const cached = entitlementCache.get(uid);
   if (cached && cached.expiresAt > now) return cached;
 
-  const saved = await readRtdbEntitlement(uid);
-  const isEnough = saved?.isRecent && (saved.isAdmin || saved.isApprovedSubscriber);
-  const current = isEnough ? saved : await checkEntitlement(uid, saved);
+  const known = await readKnownEntitlement(uid);
+  const current = known && isEnough(known, now) ? known : await askMainDatabase(uid, known);
   entitlementCache.set(uid, { ...current, expiresAt: now + ENTITLEMENT_CACHE_TTL_MS });
   return current;
 }
 
-/** Asks the main database. With its daily limit used up: the saved answer, or the site's copy. */
-async function checkEntitlement(uid: string, saved: Entitlement | null): Promise<Entitlement> {
+/** What is known without a Firestore read: the list, or the site's copy for someone the list does not mention. */
+async function readKnownEntitlement(uid: string): Promise<SavedEntitlement | null> {
+  try {
+    const saved = await readSavedEntitlement(uid);
+    if (saved) return saved;
+    const copied = await withTimeLimit(readMainEntitlement(copyReader(siteCopy()), uid), SAVED_APPROVAL_WAIT_MS);
+    if (!copied.isApprovedSubscriber) return { ...copied, updatedAt: 0 };
+    await rememberEntitlement(uid, SUBSCRIBER);
+    return { ...copied, updatedAt: Date.now() };
+  } catch (err) {
+    console.warn('[finalReviewVideoAccess] list not readable:', err instanceof Error ? err.message : err);
+    return null;
+  }
+}
+
+/** The last resort. With its daily limit used up, what is already known counts. */
+async function askMainDatabase(uid: string, known: Entitlement | null): Promise<Entitlement> {
   try {
     const current = await withTimeLimit(
       siteReader().then((db) => readMainEntitlement(db, uid)),
       MAIN_DATABASE_WAIT_MS
     );
-    await writeRtdbEntitlement(uid, current.isAdmin, current.isApprovedSubscriber);
+    await rememberEntitlement(uid, current);
     return current;
   } catch (err) {
-    if (!isFirestoreQuotaError(err)) throw err;
-    return saved ?? readMainEntitlement(copyReader(siteCopy()), uid);
+    if (!known || !isFirestoreQuotaError(err)) throw err;
+    return known;
   }
 }
 
@@ -190,7 +184,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       serviceId?: string;
       action?: string;
       studentIds?: unknown;
-      force?: boolean;
+      approved?: boolean;
       direct?: boolean;
     };
     const action = sanitizeText(body.action, 32);
@@ -313,43 +307,41 @@ async function handleLibraryAction(action: string, req: VercelRequest, res: Verc
 }
 
 /**
- * Whether the signed-in student is an approved subscriber, read from the backup only so it
- * costs no Firestore reads. It only unlocks the page; every play is still checked in full.
+ * Whether the signed-in student is an approved subscriber, without a Firestore read.
+ * It only unlocks the page; every play is still checked in full.
  */
 async function handleStatusAction(req: VercelRequest, res: VercelResponse) {
-  try {
-    const user = await signedInUser(req);
-    if (!user) return res.status(401).json({ isApprovedSubscriber: false });
-    const ent = await readRtdbEntitlement(user.uid);
-    return res.status(200).json({ isApprovedSubscriber: Boolean(ent?.isAdmin || ent?.isApprovedSubscriber) });
-  } catch {
-    return res.status(200).json({ isApprovedSubscriber: false });
-  }
+  const user = await signedInUser(req);
+  if (!user) return res.status(401).json({ isApprovedSubscriber: false });
+  const known = await readKnownEntitlement(user.uid);
+  if (!known) return res.status(503).json({ error: 'Not available now' });
+  return res.status(200).json({ isApprovedSubscriber: known.isAdmin || known.isApprovedSubscriber });
 }
 
 /**
- * Admin only. With `studentIds`: re-reads those students' Final Review requests and updates the
- * backup (after an approval, a status change or a delete). Without: fills the backup once from
- * every approved request, then skips until ENTITLEMENTS_BACKFILL_VERSION is bumped.
+ * Admin only. With student ids: writes their approval to the list (`approved` = just approved, so nothing
+ * needs to be read). Without ids: compares the whole list with the approved requests.
  */
 async function handleSyncEntitlementsAction(
   req: VercelRequest,
-  body: { studentIds?: unknown; force?: boolean },
+  body: { studentIds?: unknown; approved?: boolean },
   res: VercelResponse
 ) {
   const user = await signedInUser(req);
   if (!user) return res.status(401).json({ error: 'Unauthorized' });
   if (!(await isVideoAdmin(user))) return res.status(403).json({ error: 'Forbidden' });
-  const db = await siteReader();
-
-  const requests = db.collection(`serviceRequests_${FINAL_REVIEW_SERVICE_ID}`);
   const studentIds = Array.isArray(body.studentIds)
     ? Array.from(
         new Set(body.studentIds.map((id) => sanitizeText(id, 128)).filter((id) => RTDB_KEY_RE.test(id)))
-      ).slice(0, 50)
+      ).slice(0, 200)
     : [];
 
   if (studentIds.length > 0) {
+    if (body.approved === true) {
+      await Promise.all(studentIds.map((id) => saveEntitlement(id, SUBSCRIBER)));
+      return res.status(200).json({ synced: studentIds.length });
+    }
+    const requests = (await siteReader()).collection(`serviceRequests_${FINAL_REVIEW_SERVICE_ID}`);
     for (let i = 0; i < studentIds.length; i += 10) {
       const chunk = studentIds.slice(i, i + 10);
       const snap = await requests.where('studentId', 'in', chunk).get();
@@ -358,25 +350,46 @@ async function handleSyncEntitlementsAction(
           .filter((d) => isApprovedStatusValue(d.data()?.status))
           .map((d) => String(d.data()?.studentId || ''))
       );
-      await Promise.all(chunk.map((id) => writeRtdbEntitlement(id, false, approved.has(id))));
+      await Promise.all(chunk.map((id) => saveEntitlement(id, { isAdmin: false, isApprovedSubscriber: approved.has(id) })));
     }
     return res.status(200).json({ synced: studentIds.length });
   }
 
-  const metaRef = getTelemetryDb().ref(`${RTDB_CACHE_PREFIX}/meta/entitlementsBackfillVersion`);
-  if (!body.force && (await metaRef.get()).val() === ENTITLEMENTS_BACKFILL_VERSION) {
-    return res.status(200).json({ skipped: true });
-  }
-  const snap = await requests.where('status', 'in', ['completed', 'approved']).get();
+  return res.status(200).json(await repairList());
+}
+
+/**
+ * Puts every approved student on the list, comparing with the site's copy in Supabase. Nobody is taken
+ * off the list unless the main database itself says so.
+ */
+async function repairList(): Promise<Record<string, unknown>> {
+  const sb = siteCopy();
+  // Until the first copy is finished it does not receive new changes.
+  if ((await siteMode(sb)) === 'off') return { skipped: true };
+  const root = getTelemetryDb().ref(RTDB_CACHE_PREFIX);
   const now = Date.now();
-  const updates: Record<string, { isAdmin: boolean; isApprovedSubscriber: boolean; updatedAt: number }> = {};
-  for (const d of snap.docs) {
-    const id = String(d.data()?.studentId || '');
-    if (RTDB_KEY_RE.test(id)) updates[id] = { isAdmin: false, isApprovedSubscriber: true, updatedAt: now };
+  const lastRun = root.child('meta/listRepairedAt');
+  if (now - Number((await lastRun.get()).val() || 0) < REPAIR_EVERY_MS) return { skipped: true };
+
+  const [requests, list] = await Promise.all([
+    copyReader(sb).collection(`serviceRequests_${FINAL_REVIEW_SERVICE_ID}`).where('status', 'in', ['completed', 'approved']).get(),
+    root.child('entitlements').get(),
+  ]);
+  const approvedIds = new Set(
+    requests.docs.map((d) => String(d.data()?.studentId || '')).filter((id) => RTDB_KEY_RE.test(id))
+  );
+  const { add, check } = planRepair((list.val() || {}) as Record<string, SavedEntitlement>, approvedIds, now);
+  await Promise.all(add.map((id) => saveEntitlement(id, SUBSCRIBER)));
+  let checked = 0;
+  try {
+    for (const id of check.slice(0, REPAIR_MAX_CHECKS)) {
+      await saveEntitlement(id, await readMainEntitlement(await siteReader(), id));
+      checked++;
+    }
+  } catch (err) {
+    // They stay on the list until the main database answers, at the next run.
+    console.warn('[finalReviewVideoAccess] list check stopped:', err instanceof Error ? err.message : err);
   }
-  if (Object.keys(updates).length > 0) {
-    await getTelemetryDb().ref(`${RTDB_CACHE_PREFIX}/entitlements`).update(updates);
-  }
-  await metaRef.set(ENTITLEMENTS_BACKFILL_VERSION);
-  return res.status(200).json({ backfilled: Object.keys(updates).length });
+  await lastRun.set(now);
+  return { added: add.length, checked };
 }
