@@ -1,5 +1,4 @@
-import React, { useState, useEffect } from 'react';
-import { getAssignmentFilesForTrack, TrackKey } from '../services/firebaseService';
+import React from 'react';
 import { useStudent } from '../context';
 import { ArrowRight, FileText, Download, ExternalLink, Clock, AlertCircle, Folder } from 'lucide-react';
 import '../styles/DashboardPage.css';
@@ -11,36 +10,8 @@ interface StudentAssignmentsPageProps {
 
 const StudentAssignmentsPage: React.FC<StudentAssignmentsPageProps> = ({ onBack }) => {
     const { student } = useStudent();
-    const [fileMap, setFileMap] = useState<Record<string, string>>({});
     const assignedFiles = student?.assignedFiles || [];
     const hasFiles = assignedFiles.length > 0;
-
-    useEffect(() => {
-        const fetchOriginalFiles = async () => {
-            if (!student?.track) return;
-
-            let trackKey: TrackKey | null = null;
-            const trackStr = String(student.track || '').toLowerCase();
-            if (trackStr.includes('1') || trackStr.includes('الأول')) trackKey = 'track1';
-            else if (trackStr.includes('2') || trackStr.includes('الثاني')) trackKey = 'track2';
-            else if (trackStr.includes('3') || trackStr.includes('الثالث')) trackKey = 'track3';
-
-            if (trackKey) {
-                try {
-                    const originalFiles = await getAssignmentFilesForTrack(trackKey);
-                    const map: Record<string, string> = {};
-                    originalFiles.forEach(f => {
-                        map[f.id] = f.name;
-                    });
-                    setFileMap(map);
-                } catch (error) {
-                    console.error('Failed to load original file names', error);
-                }
-            }
-        };
-
-        fetchOriginalFiles();
-    }, [student?.track]);
 
     return (
         <div className="dashboard-page" style={{ minHeight: '100vh', background: '#f8fafc' }}>
@@ -152,12 +123,7 @@ const StudentAssignmentsPage: React.FC<StudentAssignmentsPageProps> = ({ onBack 
                                                 }
 
                                                 // 3. Fallback for OLD files (where customName was just the student's name)
-                                                let storedFileName = assignedFile.name;
-                                                const originalNameFromMap = fileMap[assignedFile.id];
-
-                                                if (originalNameFromMap) {
-                                                    return `${studentName} - ${originalNameFromMap}`;
-                                                }
+                                                const storedFileName = assignedFile.name;
 
                                                 if (!storedFileName.includes(cleanStudentName) && !storedFileName.includes(studentName)) {
                                                     return `${studentName} - ${storedFileName}`;
