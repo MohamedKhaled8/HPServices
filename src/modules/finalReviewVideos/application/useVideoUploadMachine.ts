@@ -13,6 +13,7 @@ import type {
 } from '../domain/types.ts';
 import {
   defaultGoogleDriveVideoStorage,
+  type DriveUploadVideoResult,
   type IVideoCloudStorageProvider,
 } from '../infrastructure/googleDriveVideosStorage.ts';
 import {
@@ -54,6 +55,13 @@ export function useVideoUploadMachine(deps?: UseVideoUploadMachineDeps) {
   );
 
   const abortControllerRef = useRef<AbortController | null>(null);
+  // A file that is already on Drive but not in the list yet: trying again only saves it.
+  const uploadedRef = useRef<{
+    file: File;
+    videoId: string;
+    createdAt: string;
+    result: DriveUploadVideoResult;
+  } | null>(null);
   const stateRef = useRef(state);
   stateRef.current = state;
 
@@ -134,28 +142,35 @@ export function useVideoUploadMachine(deps?: UseVideoUploadMachineDeps) {
       abortControllerRef.current = controller;
 
       try {
-        dispatch({ type: 'START_CHECKING_FOLDER', totalBytes: file.size });
-        const folderId =
-          current.folderId || (await storage.ensureVideosFolder(undefined, controller.signal));
-        dispatch({ type: 'FOLDER_RESOLVED', folderId });
+        if (uploadedRef.current?.file !== file) {
+          dispatch({ type: 'START_CHECKING_FOLDER', totalBytes: file.size });
+          const folderId =
+            current.folderId || (await storage.ensureVideosFolder(undefined, controller.signal));
+          dispatch({ type: 'FOLDER_RESOLVED', folderId });
 
-        dispatch({ type: 'START_UPLOADING' });
-        const uploadResult = await storage.uploadVideoToSingleFolder({
-          file,
-          signal: controller.signal,
-          isWeakConnection: health.isWeakConnection,
-          existingFolderId: folderId,
-          existingSessionUri: current.resumableSessionUri,
-          onFolderResolved: (resolvedId) => dispatch({ type: 'FOLDER_RESOLVED', folderId: resolvedId }),
-          onSessionUriCreated: (sessionUri) =>
-            dispatch({ type: 'SESSION_URI_CREATED', sessionUri }),
-          onProgress: (bytesUploaded, totalBytes, progress) =>
-            dispatch({ type: 'UPLOAD_PROGRESS', bytesUploaded, totalBytes, progress }),
-        });
+          dispatch({ type: 'START_UPLOADING' });
+          const result = await storage.uploadVideoToSingleFolder({
+            file,
+            signal: controller.signal,
+            isWeakConnection: health.isWeakConnection,
+            existingFolderId: folderId,
+            existingSessionUri: current.resumableSessionUri,
+            onFolderResolved: (resolvedId) => dispatch({ type: 'FOLDER_RESOLVED', folderId: resolvedId }),
+            onSessionUriCreated: (sessionUri) =>
+              dispatch({ type: 'SESSION_URI_CREATED', sessionUri }),
+            onProgress: (bytesUploaded, totalBytes, progress) =>
+              dispatch({ type: 'UPLOAD_PROGRESS', bytesUploaded, totalBytes, progress }),
+          });
+          uploadedRef.current = {
+            file,
+            videoId: generateVideoId(),
+            createdAt: new Date().toISOString(),
+            result,
+          };
+        }
 
+        const { videoId, createdAt: nowIso, result: uploadResult } = uploadedRef.current;
         dispatch({ type: 'START_SAVING_DB' });
-        const nowIso = new Date().toISOString();
-        const videoId = generateVideoId();
 
         const catalogItem: FinalReviewVideoCatalogItem = {
           id: videoId,
@@ -195,6 +210,7 @@ export function useVideoUploadMachine(deps?: UseVideoUploadMachineDeps) {
         };
 
         await repository.saveVideoRecord(catalogItem, sourceRecord);
+        uploadedRef.current = null;
         dispatch({ type: 'SUCCEED', video: catalogItem });
       } catch (err) {
         const kind = classifyUploadFailure(err);

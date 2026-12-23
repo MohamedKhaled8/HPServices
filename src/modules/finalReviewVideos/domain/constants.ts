@@ -8,15 +8,6 @@ export const FINAL_REVIEW_SERVICE_NAME_AR = 'المراجعة النهائية' 
  */
 export const FINAL_REVIEW_VIDEOS_FOLDER_NAME = 'فيديوز' as const;
 
-/**
- * Firestore locations:
- * - Public/student-safe catalog lives in `config/finalReviewVideos` (contains NO Drive file IDs or raw URLs).
- * - Protected Drive references live in `finalReviewVideoSources/{videoId}` (admin/server-only).
- */
-export const FINAL_REVIEW_VIDEOS_CONFIG_COLLECTION = 'config' as const;
-export const FINAL_REVIEW_VIDEOS_CONFIG_DOC = 'finalReviewVideos' as const;
-export const FINAL_REVIEW_VIDEO_SOURCES_COLLECTION = 'finalReviewVideoSources' as const;
-
 export const FINAL_REVIEW_LOCKED_MESSAGE =
   'للمشتركين فقط — اشترك في خدمة المراجعة النهائية وانتظر الموافقة لفتح الفيديو' as const;
 

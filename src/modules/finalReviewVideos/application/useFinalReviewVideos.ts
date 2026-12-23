@@ -11,13 +11,9 @@ import { FINAL_REVIEW_SERVICE_ID } from '../domain/constants.ts';
 import { STATIC_PUBLIC_FINAL_REVIEW_VIDEOS } from '../domain/staticPublicVideos.ts';
 import type { FinalReviewVideoCatalogItem } from '../domain/types.ts';
 import { defaultFinalReviewVideosRepository } from '../infrastructure/finalReviewVideosRepository.ts';
-import {
-  fetchFinalReviewCatalogFromServer,
-  fetchFinalReviewSubscriptionFromServer,
-} from '../infrastructure/videoAccessClient.ts';
-import { toErrorMessage } from '../../../utils/errorMessage.ts';
+import { fetchFinalReviewSubscriptionFromServer } from '../infrastructure/videoAccessClient.ts';
 
-/** Last video list a student saw, so the page still opens when Firestore is unavailable. */
+/** Last video list a student saw, so the page opens at once and still opens when the server is unavailable. */
 const CATALOG_STORAGE_KEY = 'hp_final_review_catalog_v1';
 const SUBSCRIPTION_STORAGE_PREFIX = 'hp_final_review_sub_v1_';
 const SUBSCRIPTION_RECHECK_MS = 10 * 60 * 1000;
@@ -57,59 +53,28 @@ export function useFinalReviewVideos(options?: {
   const [isLoading, setIsLoading] = useState<boolean>(!saved);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [serverConfirmedSubscription, setServerConfirmedSubscription] = useState(false);
-  const latestRef = useRef({ items: saved?.items ?? [], folders: saved?.folders ?? [] });
+  const hasListRef = useRef(Boolean(saved));
 
-  useEffect(() => {
-    setIsLoading(!saved);
-    let cancelled = false;
-    let fellBack = false;
-
-    const remember = (items?: FinalReviewVideoCatalogItem[], folders?: string[]) => {
-      if (items) latestRef.current.items = items;
-      if (folders) latestRef.current.folders = folders;
-      if (useSavedCopy) saveCatalog(latestRef.current.items, latestRef.current.folders);
-    };
-
-    // Firestore failed (quota or network): ask the server, which falls back to its backup.
-    const fallBackToServer = (err: Error) => {
-      if (fellBack) return;
-      fellBack = true;
-      void fetchFinalReviewCatalogFromServer().then((snapshot) => {
-        if (cancelled) return;
-        if (snapshot) {
-          setAllVideos(snapshot.items);
-          setSavedFolders(snapshot.folders);
+  useEffect(
+    () =>
+      defaultFinalReviewVideosRepository.subscribeLibrary(
+        { includeUnpublished },
+        ({ items, folders }) => {
+          hasListRef.current = true;
+          setAllVideos(items);
+          setSavedFolders(folders);
+          setIsLoading(false);
           setLoadError(null);
-          remember(snapshot.items, snapshot.folders);
-        } else if (latestRef.current.items.length === 0 && STATIC_PUBLIC_FINAL_REVIEW_VIDEOS.length === 0) {
-          setLoadError(toErrorMessage(err, 'تعذر تحميل قائمة فيديوهات المراجعة النهائية.'));
+          if (useSavedCopy) saveCatalog(items, folders);
+        },
+        (err) => {
+          setIsLoading(false);
+          // A list already on screen stays; the next refresh brings the new one.
+          if (!hasListRef.current) setLoadError(err.message);
         }
-        setIsLoading(false);
-      });
-    };
-
-    const unsub = defaultFinalReviewVideosRepository.subscribeCatalog(
-      (items) => {
-        setAllVideos(items);
-        setIsLoading(false);
-        setLoadError(null);
-        remember(items);
-      },
-      fallBackToServer
-    );
-    const unsubFolders = defaultFinalReviewVideosRepository.subscribeFolders(
-      (list) => {
-        setSavedFolders(list);
-        remember(undefined, list);
-      },
-      fallBackToServer
-    );
-    return () => {
-      cancelled = true;
-      unsub();
-      unsubFolders();
-    };
-  }, [saved, useSavedCopy]);
+      ),
+    [includeUnpublished, useSavedCopy]
+  );
 
   const clientAccess = useMemo(
     () =>

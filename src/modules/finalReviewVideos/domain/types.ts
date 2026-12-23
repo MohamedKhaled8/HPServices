@@ -37,7 +37,7 @@ export interface NetworkHealthSnapshot {
 }
 
 /**
- * Student-safe video catalog item persisted in Firestore (`config/finalReviewVideos`).
+ * Student-safe video catalog item, kept by the server (`api/_videoLibrary.ts`).
  * Intentionally omits raw Google Drive file IDs, tokens, and direct Drive URLs.
  */
 export interface FinalReviewVideoCatalogItem {
@@ -61,7 +61,7 @@ export interface FinalReviewVideoCatalogItem {
 }
 
 /**
- * Admin/server-only Drive source reference persisted in `finalReviewVideoSources/{videoId}`.
+ * Admin/server-only Drive source reference, kept beside the list and never sent to students.
  */
 export interface FinalReviewVideoSourceRecord {
   videoId: string;

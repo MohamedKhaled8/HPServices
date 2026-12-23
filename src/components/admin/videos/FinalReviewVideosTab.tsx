@@ -108,7 +108,7 @@ const FinalReviewVideosTab: React.FC<FinalReviewVideosTabProps> = ({ showAlert }
     adminEmail: student?.email || 'admin',
   });
 
-  const { videos, folders, isLoading } = useFinalReviewVideos({
+  const { videos, folders, isLoading, loadError } = useFinalReviewVideos({
     serviceId: FINAL_REVIEW_SERVICE_ID,
     includeUnpublished: true,
   });
@@ -662,6 +662,10 @@ const FinalReviewVideosTab: React.FC<FinalReviewVideosTabProps> = ({ showAlert }
             <Loader2 className="animate-spin" size={18} />
             <span>جاري تحميل الفيديوهات...</span>
           </div>
+        ) : loadError ? (
+          <p role="alert" style={{ margin: 0, color: '#b91c1c', fontSize: '0.9rem' }}>
+            {loadError}
+          </p>
         ) : visibleVideos.length === 0 ? (
           <p style={{ margin: 0, color: '#64748b', fontSize: '0.9rem' }}>
             {selectedFolder ? `لا توجد فيديوهات داخل مجلد «${selectedFolder}» بعد.` : folders.length > 0 ? 'لا توجد فيديوهات خارج المجلدات.' : 'لا توجد فيديوهات مرفوعة بعد لخدمة المراجعة النهائية.'}

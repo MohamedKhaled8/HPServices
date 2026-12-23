@@ -4,19 +4,25 @@ import { FINAL_REVIEW_SERVICE_ID } from '../domain/constants.ts';
 import type { VideoPlaybackAuthorization } from '../domain/types.ts';
 import type { FinalReviewCatalogSnapshot } from '../domain/catalogSnapshot.ts';
 
+async function sendAccessAction(body: Record<string, unknown>): Promise<Response> {
+  // Right after the page opens the saved login may not be ready yet. The public list does not need it.
+  if (body.action !== 'catalog') await auth.authStateReady();
+  const currentUser = auth.currentUser;
+  const idToken = currentUser ? await currentUser.getIdToken().catch(() => '') : '';
+  return fetch('/api/finalReviewVideoAccess', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+      ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
+    },
+    body: JSON.stringify(body),
+  });
+}
+
 async function postAccessAction<T>(body: Record<string, unknown>): Promise<T | null> {
   try {
-    const currentUser = auth.currentUser;
-    const idToken = currentUser ? await currentUser.getIdToken().catch(() => '') : '';
-    const response = await fetch('/api/finalReviewVideoAccess', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-        ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
-      },
-      body: JSON.stringify(body),
-    });
+    const response = await sendAccessAction(body);
     if (!response.ok) return null;
     return (await response.json()) as T;
   } catch {
@@ -24,10 +30,33 @@ async function postAccessAction<T>(body: Record<string, unknown>): Promise<T | n
   }
 }
 
-/** The video list from the server (Firestore, or its backup when Firestore is unavailable). */
-export async function fetchFinalReviewCatalogFromServer(): Promise<FinalReviewCatalogSnapshot | null> {
-  const data = await postAccessAction<FinalReviewCatalogSnapshot>({ action: 'catalog' });
-  return data && Array.isArray(data.items) ? { items: data.items, folders: data.folders || [] } : null;
+const LIBRARY_WAITS_MS = [800, 2500];
+
+/**
+ * Reads the video list, or changes it (admin). A busy server or a cut connection is tried again:
+ * repeating the same change gives the same list, so nothing is added twice.
+ */
+export async function requestVideoLibrary(
+  action: string,
+  body: Record<string, unknown> = {}
+): Promise<FinalReviewCatalogSnapshot & { driveFileId?: string }> {
+  for (let attempt = 0; ; attempt++) {
+    let message = 'تعذر الاتصال بالسيرفر. تأكد من الإنترنت وجرّب تاني.';
+    let mayRetry = true;
+    try {
+      const response = await sendAccessAction({ ...body, action });
+      const data = await response.json().catch(() => null);
+      if (response.ok && Array.isArray(data?.items)) {
+        return { ...data, folders: Array.isArray(data.folders) ? data.folders : [] };
+      }
+      message = toErrorMessage(data?.error, 'السيرفر مردش دلوقتي، جرّب تاني بعد لحظات.');
+      mayRetry = response.status >= 500 || response.ok;
+    } catch {
+      // no connection: try again below
+    }
+    if (!mayRetry || attempt >= LIBRARY_WAITS_MS.length) throw new Error(message);
+    await new Promise((resolve) => setTimeout(resolve, LIBRARY_WAITS_MS[attempt]));
+  }
 }
 
 /** Whether the server's backup lists the signed-in student as an approved subscriber. */
