@@ -135,8 +135,16 @@
 }
 
 .admin-health-dot.online {
+  position: relative;
   background: #10b981;
-  box-shadow: 0 0 6px rgba(16, 185, 129, 0.5);
+}
+
+.admin-health-dot.online::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  box-shadow: 0 0 8px rgba(16, 185, 129, 0.6);
   animation: adminPulseGreen 2s ease-in-out infinite;
 }
 
@@ -235,8 +243,10 @@
     #6366f1 75%,
     #3b82f6 100%
   );
+  /* The colours stand still. An animation the page has to repaint every frame (a moving background,
+     a shadow, anything hidden) leaves the browser no time to load data: animate only opacity and
+     transform here, and only on what is visible. */
   background-size: 100% 200%;
-  animation: sidebarGradientFlow 4s ease-in-out infinite;
   z-index: 60;
   border-radius: 0 2px 2px 0;
 }
@@ -804,24 +814,19 @@ html[dir="ltr"] .admin-nav-active-bar {
 /* ==========================================================================
    Keyframe Animations
    ========================================================================== */
-@keyframes sidebarGradientFlow {
-  0%, 100% { background-position: 0% 0%; }
-  50% { background-position: 0% 100%; }
-}
-
 @keyframes sidebarFloat {
   0%, 100% { transform: translateY(0) scale(1); opacity: 0.5; }
   50% { transform: translateY(-15px) scale(1.1); opacity: 0.8; }
 }
 
 @keyframes activeBarPulse {
-  0%, 100% { background-position: 0% 0%; opacity: 1; }
-  50% { background-position: 0% 100%; opacity: 0.8; }
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.8; }
 }
 
 @keyframes adminPulseGreen {
-  0%, 100% { box-shadow: 0 0 3px rgba(16, 185, 129, 0.3); }
-  50% { box-shadow: 0 0 8px rgba(16, 185, 129, 0.6); }
+  0%, 100% { opacity: 0.4; }
+  50% { opacity: 1; }
 }
 
 @keyframes adminPulseAmber {
@@ -883,6 +888,11 @@ html[dir="ltr"] .admin-nav-active-bar {
     left: 0;
     right: auto;
     transform: translateX(-105%);
+  }
+
+  .admin-sidebar:not(.is-mobile-open)::after,
+  .admin-sidebar:not(.is-mobile-open) .admin-nav-active-bar {
+    animation: none;
   }
 
   /* عند الفتح عبر زر القائمة: تنزلق وتظهر كاملة بكل فخامة */
@@ -994,7 +1004,7 @@ html[dir="ltr"] .admin-nav-active-bar {
   .admin-sidebar::before,
   .admin-sidebar::after,
   .admin-nav-active-bar,
-  .admin-health-dot.online,
+  .admin-health-dot.online::after,
   .admin-health-dot.checking {
     animation: none !important;
   }

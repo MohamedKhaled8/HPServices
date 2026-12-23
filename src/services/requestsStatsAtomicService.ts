@@ -25,15 +25,19 @@ const writeCounterDelta = async (
   const pendingDelta = next.pending - base.pending;
   if (totalDelta === 0 && pendingDelta === 0) return;
 
-  const update: Record<string, unknown> = { updatedAt: serverTimestamp() };
-  if (totalDelta !== 0) {
-    update.total = increment(totalDelta);
-    update[`byService.${serviceId}.total`] = increment(totalDelta);
-  }
-  if (pendingDelta !== 0) {
-    update[`byService.${serviceId}.pending`] = increment(pendingDelta);
-  }
-  await setDoc(getRequestsStatsDocRef(), update, { merge: true });
+  // Nested on purpose: setDoc takes a dotted name as one field's name, so the service's counter never moved.
+  const service: Record<string, unknown> = {};
+  if (totalDelta !== 0) service.total = increment(totalDelta);
+  if (pendingDelta !== 0) service.pending = increment(pendingDelta);
+  await setDoc(
+    getRequestsStatsDocRef(),
+    {
+      updatedAt: serverTimestamp(),
+      ...(totalDelta !== 0 ? { total: increment(totalDelta) } : {}),
+      byService: { [serviceId]: service }
+    },
+    { merge: true }
+  );
 };
 
 /** Atomically increments counters when a new request is submitted. */

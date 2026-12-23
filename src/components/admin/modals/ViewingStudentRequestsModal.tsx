@@ -3,9 +3,7 @@ import { X, ClipboardList, FileText, Loader2 } from 'lucide-react';
 import { StudentData, ServiceRequest } from '../../../types';
 import { normalizeTrackName } from '../../../utils/trackUtils';
 import { normalizePhone } from '../../../utils/requestsSearchCore';
-import { db } from '../../../config/firebase';
-import { collection, query, where, getDocs, doc, getDoc } from 'firebase/firestore';
-import { syncStudentRequestCount } from '../../../services/studentRequestsCountService';
+import { fetchOrdersOfStudents, syncStudentRequestCount } from '../../../services/studentRequestsCountService';
 import { retakeModuleNames } from '../../../modules/digitalTransformation/domain/retake';
 
 interface ViewingStudentRequestsModalProps {
@@ -96,76 +94,7 @@ const ViewingStudentRequestsModal: React.FC<ViewingStudentRequestsModalProps> = 
 
     const loadStudentOrders = async () => {
       try {
-        const colNames = [
-          'serviceRequests_1',
-          'serviceRequests_2',
-          'serviceRequests_3',
-          'serviceRequests_4',
-          'serviceRequests_5',
-          'serviceRequests_6',
-          'serviceRequests_7',
-          'serviceRequests_8',
-          'serviceRequests_9',
-          'serviceRequests_10',
-          'serviceRequests_11',
-          'serviceRequests_12',
-          'serviceRequests',
-        ];
-
-        const fetchPromises: Promise<any>[] = [];
-        const targetStudentId = student?.id;
-        const targetEmail = (student?.email || '').trim().toLowerCase();
-        const targetLegacyId = (student as any)?.legacyId;
-
-        for (const colName of colNames) {
-          const colRef = collection(db, colName);
-
-          if (targetStudentId) {
-            fetchPromises.push(getDocs(query(colRef, where('studentId', '==', targetStudentId))).catch(() => null));
-          }
-          if (targetEmail && targetEmail !== targetStudentId) {
-            fetchPromises.push(getDocs(query(colRef, where('studentId', '==', targetEmail))).catch(() => null));
-            fetchPromises.push(getDocs(query(colRef, where('email', '==', targetEmail))).catch(() => null));
-            fetchPromises.push(getDocs(query(colRef, where('data.email', '==', targetEmail))).catch(() => null));
-          }
-          if (targetLegacyId && targetLegacyId !== targetStudentId) {
-            fetchPromises.push(getDocs(query(colRef, where('studentId', '==', targetLegacyId))).catch(() => null));
-          }
-        }
-
-        if (targetStudentId) {
-          for (let sId = 1; sId <= 12; sId++) {
-            const docRef = doc(db, `serviceRequests_${sId}`, `real_cld_${sId}_${targetStudentId}`);
-            fetchPromises.push(getDoc(docRef).catch(() => null));
-          }
-        }
-
-        const snapshots = await Promise.all(fetchPromises);
-        if (cancelled) return;
-
-        const collected: ServiceRequest[] = [];
-        for (const snap of snapshots) {
-          if (!snap) continue;
-          if ('docs' in snap && Array.isArray((snap as any).docs)) {
-            for (const d of (snap as any).docs) {
-              if (d && typeof d.data === 'function') {
-                const data = d.data();
-                collected.push({
-                  ...data,
-                  id: d.id,
-                  createdAt: data?.createdAt?.toDate?.()?.toISOString() || data?.createdAt,
-                } as ServiceRequest);
-              }
-            }
-          } else if ('exists' in snap && typeof (snap as any).exists === 'function' && (snap as any).exists()) {
-            const data = (snap as any).data();
-            collected.push({
-              ...data,
-              id: (snap as any).id,
-              createdAt: data?.createdAt?.toDate?.()?.toISOString() || data?.createdAt,
-            } as ServiceRequest);
-          }
-        }
+        const { requests: collected } = student ? await fetchOrdersOfStudents([student]) : { requests: [] };
 
         if (!cancelled) {
           setFetchedRequests(collected);

@@ -10,6 +10,7 @@ import {
 } from 'firebase/firestore';
 import { db } from '../config/firebase';
 import { logger } from '../utils/logger';
+import { hasLegacyRequests } from './legacyRequests';
 import {
   ServiceStatsCount,
   RequestsStatsDoc,
@@ -110,6 +111,7 @@ export const fetchSingleServiceCount = async (serviceId: string): Promise<Servic
   }
 
   try {
+    if (!(await hasLegacyRequests())) return { total, pending };
     const legacyColl = collection(db, 'serviceRequests');
     const [lStrCount, lNumCount] = await Promise.all([
       safeGetCount(query(legacyColl, where('serviceId', '==', String(serviceId)))),
@@ -162,7 +164,7 @@ export const recountAllServicesFromFirestore = async (
 
   let legacyTotal = 0;
   if (!isQuotaExhausted()) {
-    const lTotal = await safeGetCount(query(collection(db, 'serviceRequests')));
+    const lTotal = (await hasLegacyRequests()) ? await safeGetCount(query(collection(db, 'serviceRequests'))) : 0;
     legacyTotal = lTotal || 0;
   }
 

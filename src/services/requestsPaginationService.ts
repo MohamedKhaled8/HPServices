@@ -28,6 +28,7 @@ import {
 } from '../utils/requestsPaginationCore';
 
 import { findMissingStatus } from '../modules/requestSearch/missingStatus';
+import { hasLegacyRequests } from './legacyRequests';
 
 export type { RequestStatusFilter };
 export { mergeAndDeduplicateRequests };
@@ -180,6 +181,7 @@ const fetchLegacyCollectionCount = async (
   dateFrom?: string,
   dateTo?: string
 ): Promise<number> => {
+  if (!(await hasLegacyRequests())) return 0;
   const legacyColl = collection(db, 'serviceRequests');
   const numSid = Number(serviceId);
   const serviceMatches: QueryConstraint[] = [where('serviceId', '==', String(serviceId))];

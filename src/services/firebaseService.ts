@@ -2911,53 +2911,24 @@ export interface DistributedFileSummary {
   studentIds: string[];
 }
 
+let studentsWithFilesInFlight: Promise<QueryDocumentSnapshot<DocumentData>[]> | null = null;
+
 /**
- * Helper لجلب الطلاب المرشحين لفحص التكليفات الموزعة بأمان تام ودون الاعتماد فقط على فهارس غير منشأة
+ * The students who have files, whatever their track: `assignedFile` is saved with every change to
+ * `assignedFiles`, so nobody else has to be read. The recall screen asks for this three times at once
+ * (files, folders, students); those share one read, and a later call reads again.
  */
-const fetchCandidatesForDistributedInspection = async (
-  track: TrackKey | 'unified130'
-): Promise<Array<{ id: string; data: DocumentData }>> => {
-  const studentsRef = collection(db, 'students');
-  const seenMap = new Map<string, DocumentData>();
-
-  // 1. إذا كان مسار محدد (track1, track2, track3)، استعلام مباشر بحقل track
-  if (track !== 'unified130') {
-    const trackVariantsMap: Record<TrackKey, string[]> = {
-      track1: ['track1', 'الأول', 'الاول', 'المسار الأول', 'المسار الاول', 'الأولى', '1'],
-      track2: ['track2', 'الثاني', 'المسار الثاني', 'الثانية', '2'],
-      track3: ['track3', 'الثالث', 'المسار الثالث', 'الثالثة', '3']
-    };
-    const variants = trackVariantsMap[track as TrackKey] || [track];
-    try {
-      const qTrack = query(studentsRef, where('track', 'in', variants));
-      const snapTrack = await getDocs(qTrack);
-      snapTrack.docs.forEach((d) => seenMap.set(d.id, d.data()));
-    } catch (e) {
-      logger.warn('fetchCandidates: query by track error (non-fatal)', e);
-    }
-  }
-
-  // 2. الاستعلام بحقل assignedFile != null (لـ unified130 والمسارات الأخرى)
-  try {
-    const qAssigned = query(studentsRef, where('assignedFile', '!=', null));
-    const snapAssigned = await getDocs(qAssigned);
-    snapAssigned.docs.forEach((d) => seenMap.set(d.id, d.data()));
-  } catch (e) {
-    logger.warn('fetchCandidates: query by assignedFile != null error or missing index', e);
-  }
-
-  // 3. إذا لم يتم العثور على أي طالب بعد (Fallback)، جلب مجموعة الطلاب بالكامل للتأكد
-  if (seenMap.size === 0) {
-    try {
-      const snapAll = await getDocs(query(studentsRef));
-      snapAll.docs.forEach((d) => seenMap.set(d.id, d.data()));
-    } catch (e) {
-      logger.error('fetchCandidates: fallback query students error', e);
-    }
-  }
-
-  return Array.from(seenMap.entries()).map(([id, data]) => ({ id, data }));
+const loadStudentsWithFiles = (): Promise<QueryDocumentSnapshot<DocumentData>[]> => {
+  studentsWithFilesInFlight ??= getDocs(query(collection(db, 'students'), where('assignedFile', '!=', null)))
+    .then((snap) => snap.docs)
+    .finally(() => {
+      studentsWithFilesInFlight = null;
+    });
+  return studentsWithFilesInFlight;
 };
+
+const fetchCandidatesForDistributedInspection = async (): Promise<Array<{ id: string; data: DocumentData }>> =>
+  (await loadStudentsWithFiles()).map((d) => ({ id: d.id, data: d.data() }));
 
 /**
  * جلب ملخص الملفات الموزعة حالياً على الطلاب لمسار معين (أو ملفات الـ 130)
@@ -2967,7 +2938,7 @@ export const getDistributedFilesForTrack = async (
   track: TrackKey | 'unified130'
 ): Promise<DistributedFileSummary[]> => {
   try {
-    const candidates = await fetchCandidatesForDistributedInspection(track);
+    const candidates = await fetchCandidatesForDistributedInspection();
 
     // إذا كان المسار هو 130، نجلب معرفات ملفات الـ 130 المرفوعة لضمان مطابقتها بدقة
     let unified130IdSet = new Set<string>();
@@ -3109,7 +3080,7 @@ export const getDistributedFoldersForTrack = async (
   track: TrackKey | 'unified130'
 ): Promise<DistributedFolderSummary[]> => {
   try {
-    const candidates = await fetchCandidatesForDistributedInspection(track);
+    const candidates = await fetchCandidatesForDistributedInspection();
 
     let allTrackFiles: AssignmentFileMeta[] = [];
     if (track !== 'unified130') {
@@ -3707,7 +3678,7 @@ export const getStudentsWithAssignedFiles = async (
   trackFilter?: TrackKey | 'unified130'
 ): Promise<StudentWithAssignedFiles[]> => {
   try {
-    const candidates = await fetchCandidatesForDistributedInspection(trackFilter || 'track1');
+    const candidates = await fetchCandidatesForDistributedInspection();
 
     let unified130IdSet = new Set<string>();
     if (trackFilter === 'unified130') {

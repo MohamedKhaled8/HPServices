@@ -13,8 +13,11 @@ export interface RequestsStatsDoc {
   pendingRule?: number;
 }
 
-/** Bump when the rule for counting "new" requests changes, so stored counters get recounted once. */
-export const PENDING_RULE_VERSION = 2;
+/**
+ * Bump to have the stored counters recounted once: when the rule for counting "new" requests changes,
+ * or, as with 3, after the counters of single services had stopped moving.
+ */
+export const PENDING_RULE_VERSION = 3;
 
 let quotaExhaustedUntil: number = 0;
 

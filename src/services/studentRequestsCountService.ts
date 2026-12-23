@@ -1,7 +1,9 @@
-import { collection, query, where, getDocs } from 'firebase/firestore';
+import { collection, query, where, or, getDocs } from 'firebase/firestore';
 import { db } from '../config/firebase.ts';
 import type { StudentData, ServiceRequest } from '../types/index.ts';
 import { normalizePhone } from '../utils/requestsSearchCore.ts';
+import { groupOrderOwners } from '../modules/studentRequests/studentOrderQueries.ts';
+import { hasLegacyRequests } from './legacyRequests.ts';
 
 const STORAGE_KEY = 'hp_student_order_counts_v1';
 const memoryCache = new Map<string, number>();
@@ -90,12 +92,44 @@ export const clearStudentRequestCountCache = (): void => {
   }
 };
 
-const ORDER_COLLECTIONS = [
-  'serviceRequests_1', 'serviceRequests_2', 'serviceRequests_3', 'serviceRequests_4',
-  'serviceRequests_5', 'serviceRequests_6', 'serviceRequests_7', 'serviceRequests_8',
-  'serviceRequests_9', 'serviceRequests_10', 'serviceRequests_11', 'serviceRequests_12',
-  'serviceRequests'
-];
+const ORDER_SERVICE_IDS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12'];
+
+/** The requests of these students in every service. `complete` is false when a service did not answer. */
+export const fetchOrdersOfStudents = async (
+  students: StudentData[]
+): Promise<{ requests: ServiceRequest[]; complete: boolean }> => {
+  const groups = groupOrderOwners(students);
+  if (groups.length === 0) return { requests: [], complete: true };
+  const collections = ORDER_SERVICE_IDS.map((id) => `serviceRequests_${id}`);
+  if (await hasLegacyRequests()) collections.push('serviceRequests');
+
+  let complete = true;
+  const byKey = new Map<string, ServiceRequest>();
+  await Promise.all(
+    groups.flatMap((group) =>
+      collections.map(async (name) => {
+        const byStudentId = where('studentId', 'in', group.studentIds);
+        const owned = group.emails.length > 0
+          ? query(collection(db, name), or(byStudentId, where('data.email', 'in', group.emails)))
+          : query(collection(db, name), byStudentId);
+        try {
+          (await getDocs(owned)).docs.forEach((d) => {
+            const data = d.data();
+            byKey.set(`${name}/${d.id}`, {
+              ...data,
+              id: d.id,
+              createdAt: data.createdAt?.toDate?.()?.toISOString() || data.createdAt
+            } as ServiceRequest);
+          });
+        } catch (err) {
+          complete = false;
+          console.warn(`Reading the students' requests in ${name} failed:`, err);
+        }
+      })
+    )
+  );
+  return { requests: [...byKey.values()], complete };
+};
 
 export const fetchCountsForStudents = async (
   students: StudentData[]
@@ -103,50 +137,12 @@ export const fetchCountsForStudents = async (
   const uncached = students.filter((s) => s?.id && getCachedStudentRequestCount(s.id) === undefined);
   if (uncached.length === 0) return memoryCache;
 
-  const chunkSize = 25;
-  for (let i = 0; i < uncached.length; i += chunkSize) {
-    const chunk = uncached.slice(i, i + chunkSize);
-    const ids = chunk.map((s) => s.id).filter((id): id is string => Boolean(id));
-    const emails = Array.from(new Set(chunk.map((s) => (s.email || '').trim().toLowerCase()).filter(Boolean)));
-    const legIds = Array.from(new Set(chunk.map((s) => String((s as unknown as Record<string, unknown>).legacyId || '')).filter(Boolean)));
-
-    const matchedMap = new Map<string, Set<string>>();
-    chunk.forEach((s) => { if (s.id) matchedMap.set(s.id, new Set()); });
-
-    const queries: Promise<unknown>[] = [];
-    for (const colName of ORDER_COLLECTIONS) {
-      const colRef = collection(db, colName);
-      if (ids.length) queries.push(getDocs(query(colRef, where('studentId', 'in', ids))).catch((e) => {
-        console.warn(`Query ${colName} by studentId failed:`, e);
-        return null;
-      }));
-      if (emails.length) {
-        queries.push(getDocs(query(colRef, where('studentId', 'in', emails))).catch(() => null));
-        queries.push(getDocs(query(colRef, where('email', 'in', emails))).catch(() => null));
-        queries.push(getDocs(query(colRef, where('data.email', 'in', emails))).catch(() => null));
-      }
-      if (legIds.length) {
-        queries.push(getDocs(query(colRef, where('studentId', 'in', legIds))).catch(() => null));
-      }
-    }
-
-    const snaps = await Promise.all(queries);
-    for (const snap of snaps) {
-      if (!snap || typeof snap !== 'object' || !('docs' in snap) || !Array.isArray((snap as { docs: unknown[] }).docs)) continue;
-      for (const d of (snap as { docs: Array<{ id: string; data: () => Record<string, unknown> }> }).docs) {
-        const req = { ...d.data(), id: d.id } as ServiceRequest;
-        for (const st of chunk) {
-          if (st.id && doesRequestMatchStudent(req, st)) matchedMap.get(st.id)?.add(d.id);
-        }
-      }
-    }
-
-    for (const st of chunk) {
-      if (st.id) {
-        const count = matchedMap.get(st.id)?.size ?? 0;
-        syncStudentRequestCount(st.id, count);
-      }
-    }
-  }
+  const { requests, complete } = await fetchOrdersOfStudents(uncached);
+  // A service that did not answer would leave a count too low, so nothing is remembered.
+  if (!complete) return memoryCache;
+  uncached.forEach((student) => {
+    const owned = new Set(requests.filter((r) => doesRequestMatchStudent(r, student)).map((r) => r.id));
+    syncStudentRequestCount(student.id as string, owned.size);
+  });
   return memoryCache;
 };

@@ -56,10 +56,14 @@ export function useHybridRequestsPagination({
 
   const refreshCounts = useCallback(
     async (sid: string, status: RequestStatusFilter, from: string, to: string, gen: number) => {
-      const [exactCount, svcCounts] = await Promise.all([
-        fetchFilteredRequestsCount({ serviceId: sid, statusFilter: status, dateFrom: from || undefined, dateTo: to || undefined }),
-        fetchServiceStatusCounts(sid, from || undefined, to || undefined)
+      // "all" and "new" are counted for the tabs anyway, so only another filter needs its own count.
+      const [svcCounts, ownCount] = await Promise.all([
+        fetchServiceStatusCounts(sid, from || undefined, to || undefined),
+        status === 'all' || status === 'new'
+          ? null
+          : fetchFilteredRequestsCount({ serviceId: sid, statusFilter: status, dateFrom: from || undefined, dateTo: to || undefined })
       ]);
+      const exactCount = status === 'all' || status === 'new' ? svcCounts[status] : ownCount;
       if (filterGenRef.current !== gen) return;
       serverTotalRef.current = exactCount;
       setTotalMatchingCount(exactCount);
