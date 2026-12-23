@@ -19,6 +19,8 @@ export interface ExamSettings {
   randomizeOrder?: boolean;
   /** The uploaded HTML page, shown to students as it is. */
   page?: string;
+  /** The site could not read the page's questions: it is shown as it is, and no result is saved. */
+  pageOnly?: boolean;
   [key: string]: unknown;
 }
 
@@ -131,9 +133,10 @@ export function sanitizeQuestionsInput(raw: unknown): ExamQuestion[] {
   });
 }
 
-export function validateExamForPublish(exam: Pick<ExamDocument, 'title' | 'questions'>): string[] {
+export function validateExamForPublish(exam: Pick<ExamDocument, 'title' | 'questions' | 'settings'>): string[] {
   const errors: string[] = [];
   if (!exam.title.trim()) errors.push('يجب إدخال عنوان للامتحان قبل النشر.');
+  if (exam.settings?.page && exam.settings.pageOnly) return errors;
   if (!Array.isArray(exam.questions) || exam.questions.length === 0) {
     errors.push('لا يمكن نشر امتحان بدون أسئلة.');
     return errors;

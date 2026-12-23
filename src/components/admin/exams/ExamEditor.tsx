@@ -18,13 +18,14 @@ export const ExamEditor: React.FC<ExamEditorProps> = ({ exam, onBack, onSaved, o
   const [questions, setQuestions] = useState<ExamQuestion[]>(exam.questions);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const pageOnly = Boolean(exam.settings?.page && exam.settings.pageOnly);
 
   const persist = async (nextTitle: string, nextQuestions: ExamQuestion[]) => {
     if (!nextTitle.trim()) {
       setError('يجب إدخال عنوان للامتحان.');
       return;
     }
-    const issues = validateExamForPublish({ title: nextTitle, questions: nextQuestions });
+    const issues = validateExamForPublish({ title: nextTitle, questions: nextQuestions, settings: exam.settings });
     if (exam.isPublished) {
       if (issues.length > 0) {
         setError(issues[0]);
@@ -83,15 +84,19 @@ export const ExamEditor: React.FC<ExamEditorProps> = ({ exam, onBack, onSaved, o
           <input type="text" value={title} onChange={(e) => setTitle(e.target.value)} className="exams-input" style={{ fontWeight: 600 }} />
         </div>
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-          <button type="button" className="frv-btn frv-btn--secondary" disabled={saving || questions.length < 2} onClick={handleShuffle}>
-            <Shuffle size={15} /> تغيير ترتيب الأسئلة
-          </button>
+          {!pageOnly && (
+            <button type="button" className="frv-btn frv-btn--secondary" disabled={saving || questions.length < 2} onClick={handleShuffle}>
+              <Shuffle size={15} /> تغيير ترتيب الأسئلة
+            </button>
+          )}
           <button type="button" className="frv-btn frv-btn--secondary" onClick={() => onPreview({ ...exam, title, questions })}>
             <Eye size={15} /> معاينة
           </button>
-          <button type="button" className="frv-btn frv-btn--secondary" onClick={addNewQuestion}>
-            <Plus size={15} /> إضافة سؤال
-          </button>
+          {!pageOnly && (
+            <button type="button" className="frv-btn frv-btn--secondary" onClick={addNewQuestion}>
+              <Plus size={15} /> إضافة سؤال
+            </button>
+          )}
           <button type="button" className="frv-btn frv-btn--primary" disabled={saving} onClick={() => persist(title, questions)}>
             {saving ? <Loader2 className="animate-spin" size={15} /> : <Save size={15} />} حفظ التعديلات
           </button>
@@ -108,7 +113,9 @@ export const ExamEditor: React.FC<ExamEditorProps> = ({ exam, onBack, onSaved, o
 
       {questions.length === 0 ? (
         <div style={{ textAlign: 'center', padding: '32px', background: '#fff', borderRadius: '12px', border: '1px solid #e2e8f0', color: '#64748b' }}>
-          لا توجد أسئلة بعد. اضغط «إضافة سؤال» لبدء إنشاء الأسئلة.
+          {pageOnly
+            ? 'الامتحان ده بيظهر للطالب بنفس شكل الملف. لو عايز تعدل سؤال، عدله في الملف نفسه وارفعه تاني.'
+            : 'لا توجد أسئلة بعد. اضغط «إضافة سؤال» لبدء إنشاء الأسئلة.'}
         </div>
       ) : (
         questions.map((q, idx) => (

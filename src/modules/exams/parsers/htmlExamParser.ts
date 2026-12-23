@@ -1,6 +1,7 @@
 import type { ExamChoice, ExamParseResult, ExamQuestion } from '../domain/types.ts';
 import { parseQuestionsFromText } from './questionHeuristics.ts';
-import { MAX_EXAM_PAGE_CHARS, buildExamPage } from '../domain/examPage.ts';
+import { MAX_EXAM_PAGE_CHARS } from '../domain/examPage.ts';
+import { readMarkupQuestions, toExamQuestions } from './markupQuestions.ts';
 import { extractScriptQuestions } from './scriptQuestions.ts';
 
 function makeId(prefix: string, idx: number): string {
@@ -107,22 +108,39 @@ export async function parseHtmlExam(file: File): Promise<ExamParseResult> {
   const parser = new DOMParser();
   const doc = parser.parseFromString(html, 'text/html');
   const scripts = Array.from(doc.querySelectorAll('script'), (el) => el.textContent || '');
-  stripNonContentNodes(doc);
 
   const fromScript = extractScriptQuestions(scripts);
-  const structured = fromScript.length > 0 ? fromScript : extractStructuredHtmlQuestions(doc);
+  const fromPage = fromScript.length > 0 ? fromScript : toExamQuestions(readMarkupQuestions(doc) ?? []);
+  const fits = html.length <= MAX_EXAM_PAGE_CHARS;
+  if (fromPage.length > 0) {
+    const reviewCount = fromPage.filter((q) => q.needsReview).length;
+    const warnings = [
+      ...(reviewCount > 0 ? [`تم استخراج ${fromPage.length} سؤال من HTML، ويوجد ${reviewCount} يحتاج مراجعة.`] : []),
+      ...(fits ? [] : ['الملف حجمه كبير، فهيظهر بشكل الموقع العادي بدل شكله الأصلي.']),
+    ];
+    return { questions: fromPage, warnings, ...(fits ? { page: html } : {}) };
+  }
+
+  // A page that runs its own exam, written in a way the site cannot read.
+  if (scripts.some((code) => code.trim())) {
+    if (!fits) return { questions: [], warnings: ['الملف حجمه كبير، فمش هينفع يظهر للطالب. صغّر الصور اللي جواه وارفعه تاني.'] };
+    return {
+      questions: [],
+      page: html,
+      pageOnly: true,
+      warnings: ['الموقع ما عرفش يقرا أسئلة التصميم ده. هيظهر للطالب ويشتغل زي ما هو، بس درجته مش هتتسجل في حسابه.'],
+    };
+  }
+
+  stripNonContentNodes(doc);
+  const structured = extractStructuredHtmlQuestions(doc);
   if (structured.length > 0) {
     const reviewCount = structured.filter((q) => q.needsReview).length;
     const warnings =
       reviewCount > 0
         ? [`تم استخراج ${structured.length} سؤال من HTML، ويوجد ${reviewCount} يحتاج مراجعة.`]
         : [];
-    if (buildExamPage(html, structured) === null) return { questions: structured, warnings };
-    if (html.length <= MAX_EXAM_PAGE_CHARS) return { questions: structured, warnings, page: html };
-    return {
-      questions: structured,
-      warnings: [...warnings, 'الملف حجمه كبير، فهيظهر بشكل الموقع العادي بدل شكله الأصلي.'],
-    };
+    return { questions: structured, warnings };
   }
 
   const text = extractReadableText(doc.body);

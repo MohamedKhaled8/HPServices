@@ -1,5 +1,6 @@
 import type { ExamQuestion } from './types.ts';
 import { TRUE_FALSE_TEXT, findQuestionList, questionText, rawIndexOf, type RawQuestion } from '../parsers/scriptQuestions.ts';
+import { writeMarkupQuestions } from '../parsers/markupQuestions.ts';
 
 /** Larger pages (usually embedded pictures) do not fit in one save request. */
 export const MAX_EXAM_PAGE_CHARS = 1_500_000;
@@ -83,19 +84,154 @@ window.__examQuestions = function (list) {
   });
   return list;
 };
+
+// Pages with their questions written in them. The questions and choices carry their places in the dashboard
+// (data-exam-q, data-exam-c); the page has corrected a question once it has read its answer attribute.
+window.__examMarkup = function (page) {
+  var touched = false, seen = false, choseAt = 0, changed = false, waiting = false;
+  var first = {}, marked = {}, picked = {}, looked = {}, lookedNow = {}, open = {};
+  var E = Element.prototype, D = Document.prototype;
+  var own = { attr: E.getAttribute, all: E.querySelectorAll, docAll: D.querySelectorAll, closest: E.closest };
+  function all(root, selector) { return Array.prototype.slice.call((root.nodeType === 9 ? own.docAll : own.all).call(root, selector)); }
+  function attr(el, name) { return own.attr.call(el, name); }
+  function up(el, selector) { return el && el.nodeType === 1 ? own.closest.call(el, selector) : null; }
+  function choicesOf(q) { return all(q, '[data-exam-c]'); }
+  function lookOf(c) {
+    return ['class', 'style', 'disabled', 'aria-checked', 'aria-pressed', 'aria-selected'].map(function (n) { return attr(c, n) || ''; }).join('|');
+  }
+  function stateOf(q) { return choicesOf(q).map(lookOf); }
+  function same(a, b) { return a.join('~') === b.join('~'); }
+  function start() {
+    if (touched) return;
+    touched = true;
+    all(document, '[data-exam-q]').forEach(function (q) { first[attr(q, 'data-exam-q')] = stateOf(q); });
+  }
+  function visible() {
+    return all(document, '[data-exam-q]').filter(function (q) { return q.getClientRects().length; });
+  }
+  function markOpen() { visible().forEach(function (q) { open[attr(q, 'data-exam-q')] = true; }); }
+  function answered(i) { return Boolean(picked[i] && picked[i].length); }
+  function complete() {
+    for (var i = 0; i < page.total; i++) if (!answered(i)) return false;
+    return true;
+  }
+  // The page went over the whole exam. It may skip the questions left empty, if the student could see them.
+  function corrected() {
+    var now = 0, blank = 0, missed = 0;
+    for (var i = 0; i < page.total; i++) {
+      if (answered(i) && lookedNow[i]) now++;
+      else if (answered(i)) missed++;
+      if (looked[i]) continue;
+      if (answered(i) || !open[i]) return false;
+      blank++;
+    }
+    return !blank || (now > 1 && !missed);
+  }
+  function send() {
+    if (!changed) return;
+    changed = false;
+    parent.postMessage({ examAnswers: JSON.parse(JSON.stringify(picked)) }, '*');
+  }
+  function check() {
+    var done = corrected() && (complete() || Date.now() - choseAt > 1500);
+    waiting = false;
+    lookedNow = {};
+    if (!done) return;
+    looked = {};
+    send();
+  }
+  function note(el) {
+    if (!touched) return;
+    var q = up(el, '[data-exam-q]');
+    var list = q ? [q] : all(el, '[data-exam-q]');
+    if (!list.length) return;
+    seen = true;
+    list.forEach(function (item) { looked[attr(item, 'data-exam-q')] = lookedNow[attr(item, 'data-exam-q')] = true; });
+    if (!waiting) { waiting = true; markOpen(); setTimeout(check, 0); }
+  }
+  function pick(q, choice, before) {
+    var i = attr(q, 'data-exam-q'), now = stateOf(q), old = JSON.stringify(picked[i] || []), next = picked[i] || [];
+    var list = choicesOf(q), inputs = all(q, '[data-exam-c] input[type="radio"], [data-exam-c] input[type="checkbox"]');
+    if (!first[i]) first[i] = before;
+    function place(c) { return Number(attr(c, 'data-exam-c')); }
+    if (inputs.length) next = inputs.filter(function (el) { return el.checked; }).map(function (el) { return place(up(el, '[data-exam-c]')); });
+    else if (page.multi.indexOf(Number(i)) >= 0) next = list.filter(function (c, k) { return now[k] !== first[i][k]; }).map(place);
+    // A page that takes one answer only does not react to a second click.
+    else if (!next.length || !same(now, before)) next = [place(choice)];
+    picked[i] = next;
+    if (JSON.stringify(next) !== old) changed = true;
+    if (!inputs.length && !same(now, first[i])) marked[i] = true;
+  }
+  function forgetCleared() {
+    all(document, '[data-exam-q]').forEach(function (q) {
+      var i = attr(q, 'data-exam-q');
+      if (marked[i] && same(stateOf(q), first[i])) { delete picked[i]; delete marked[i]; changed = true; }
+    });
+  }
+  window.addEventListener('click', function (e) {
+    start();
+    var choice = up(e.target, '[data-exam-c]'), q = up(choice, '[data-exam-q]');
+    var control = up(e.target, 'button, a, input, [role="button"], [onclick]');
+    var before = q && stateOf(q);
+    choseAt = q ? Date.now() : 0;
+    open = {};
+    markOpen();
+    setTimeout(function () {
+      if (q) pick(q, choice, before);
+      forgetCleared();
+      // A page that read its answers when it opened gives no sign of correcting.
+      if (!q && control && !seen && complete()) send();
+    }, 0);
+  }, true);
+  window.addEventListener('keydown', function (e) {
+    if (e.ctrlKey || e.metaKey || e.altKey || String(e.key).length !== 1 || e.key === ' ') return;
+    if (up(e.target, 'input:not([type="radio"]):not([type="checkbox"]), textarea, select')) return;
+    // Shortcuts would edit the exam or answer without a click; a number still chooses in the open question.
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    var shown = visible();
+    var choice = shown.length === 1 && /[1-9]/.test(e.key) && choicesOf(shown[0])[e.key - 1];
+    if (choice) choice.click();
+  }, true);
+
+  function names(selector) {
+    return page.attrs.some(function (name) { return String(selector).indexOf('[' + name) >= 0; });
+  }
+  [[E, 'getAttribute'], [E, 'hasAttribute'], [E, 'matches'], [E, 'closest'], [E, 'querySelector'], [E, 'querySelectorAll'], [D, 'querySelector'], [D, 'querySelectorAll']].forEach(function (item) {
+    var native = item[0][item[1]], byName = /Attribute$/.test(item[1]);
+    item[0][item[1]] = function (value) {
+      if (byName ? page.attrs.indexOf(value) >= 0 : names(value)) note(this);
+      return native.apply(this, arguments);
+    };
+  });
+  var keys = page.attrs.map(function (name) {
+    return name.slice(5).replace(/-([a-z])/g, function (_, letter) { return letter.toUpperCase(); });
+  });
+  var dataset = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'dataset');
+  Object.defineProperty(HTMLElement.prototype, 'dataset', { configurable: true, enumerable: true, get: function () {
+    var el = this, data = dataset.get.call(el);
+    if (!touched || !up(el, '[data-exam-q]')) return data;
+    return new Proxy(data, {
+      get: function (target, key) { if (keys.indexOf(key) >= 0) note(el); return target[key]; },
+      set: function (target, key, value) { target[key] = value; return true; }
+    });
+  } });
+};
 </script>
 <style>
 @media print { html { display: none !important; } }
 body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 input, textarea { -webkit-user-select: text; user-select: text; }
-[onclick*="print("], a[download] { display: none !important; }
+[onclick*="print("], a[download], .tools-btn, #toolsBtn, [data-act="edit"] { display: none !important; }
 </style>`;
 
-/**
- * The uploaded page exactly as it was made, with the questions and correct answers as they are in the
- * dashboard, and without ways to save or print it. Null when the page's question list cannot be found.
- */
-export function buildExamPage(html: string, questions: ExamQuestion[]): string | null {
+function withStart(page: string, extra = ''): string {
+  const head = /<head[^>]*>/i.exec(page) ?? /<html[^>]*>/i.exec(page) ?? /<!doctype[^>]*>/i.exec(page);
+  const at = head ? head.index + head[0].length : 0;
+  return page.slice(0, at) + PAGE_START + extra + page.slice(at);
+}
+
+function fillQuestionList(html: string, questions: ExamQuestion[]): string | null {
   const list = findQuestionList(html);
   if (!list) return null;
 
@@ -123,10 +259,32 @@ export function buildExamPage(html: string, questions: ExamQuestion[]): string |
   });
 
   const json = JSON.stringify(items).replace(/</g, '\\u003c');
-  const page = html.slice(0, list.start) + `window.__examQuestions(${json})` + html.slice(list.end);
-  const head = /<head[^>]*>/i.exec(page) ?? /<html[^>]*>/i.exec(page) ?? /<!doctype[^>]*>/i.exec(page);
-  const at = head ? head.index + head[0].length : 0;
-  return page.slice(0, at) + PAGE_START + page.slice(at);
+  return html.slice(0, list.start) + `window.__examQuestions(${json})` + html.slice(list.end);
+}
+
+function fillMarkup(html: string, questions: ExamQuestion[]): string | null {
+  if (typeof DOMParser === 'undefined') return null;
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  const attrs = writeMarkupQuestions(doc, questions);
+  if (!attrs) return null;
+  const setup = JSON.stringify({
+    attrs,
+    total: questions.length,
+    multi: questions.flatMap((q, idx) => (q.type === 'multiple_choice' ? [idx] : [])),
+  });
+  const doctype = doc.doctype ? new XMLSerializer().serializeToString(doc.doctype) : '';
+  return withStart(doctype + doc.documentElement.outerHTML, `<script>window.__examMarkup(${setup});</script>`);
+}
+
+/**
+ * The uploaded page as it was made, with the questions and correct answers as they are in the dashboard,
+ * and without ways to save or print it. A page whose questions the site cannot read comes without questions,
+ * and is shown exactly as it is.
+ */
+export function buildExamPage(html: string, questions: ExamQuestion[]): string {
+  if (questions.length === 0) return withStart(html);
+  const listed = fillQuestionList(html, questions);
+  return listed ? withStart(listed) : (fillMarkup(html, questions) ?? withStart(html));
 }
 
 /** The options chosen in the page, as the dashboard's ids. Null when the page sent something else. */

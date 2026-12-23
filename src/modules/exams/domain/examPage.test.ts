@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { extractScriptQuestions, findQuestionList } from '../parsers/scriptQuestions.ts';
-import { sanitizeQuestionsInput, stripAnswerKeyForStudent, type ExamDocument } from '../../../../api/_examsTypes.ts';
+import { sanitizeQuestionsInput, stripAnswerKeyForStudent, validateExamForPublish as validateOnServer, type ExamDocument } from '../../../../api/_examsTypes.ts';
+import { validateExamForPublish } from './grading.ts';
 import { buildExamPage, readExamPageAnswers } from './examPage.ts';
 
 const list = `[{"category": "أولاً", "question": "س1", "options": ["أ", "ب"], "answer": 0, "explanation": "شرح </b>"}, {"category": "ثانياً", "question": "س2", "options": ["صواب", "خطأ"], "answer": 1, "explanation": "ش2"}]`;
@@ -36,8 +37,17 @@ test('reads the chosen options only from a well-formed message', () => {
   assert.equal(readExamPageAnswers('hello', [one]), null);
 });
 
-test('other pages keep the normal view', () => {
-  assert.equal(buildExamPage('<html><body>1. سؤال</body></html>', []), null);
+test('a page the site cannot read is shown as it is, and can be published without questions', () => {
+  const other = '<!DOCTYPE html><html><head><title>x</title></head><body><button>ابدأ</button><script>run()</script></body></html>';
+  const page = buildExamPage(other, []);
+  assert.ok(page.startsWith('<!DOCTYPE html><html><head>'));
+  assert.ok(page.endsWith('<title>x</title></head><body><button>ابدأ</button><script>run()</script></body></html>'));
+  const settings = { page: other, pageOnly: true };
+  for (const validate of [validateExamForPublish, validateOnServer]) {
+    assert.deepEqual(validate({ title: 'ت', questions: [], settings }), []);
+    assert.equal(validate({ title: 'ت', questions: [], settings: { page: other } }).length, 1);
+    assert.equal(validate({ title: '', questions: [], settings }).length, 1);
+  }
 });
 
 test('only an exam with its own page gives the browser the answers', () => {

@@ -84,9 +84,11 @@ export async function handleAdminExamAction(
     if (!title) throw new Error('BAD_REQUEST: يجب إدخال عنوان للامتحان.');
 
     const questions = sanitizeQuestionsInput(body.questions);
+    const settings: ExamSettings =
+      body.settings && typeof body.settings === 'object' && !Array.isArray(body.settings) ? body.settings : {};
     const wantPublished = Boolean(body.isPublished);
     if (wantPublished) {
-      const errors = validateExamForPublish({ title, questions });
+      const errors = validateExamForPublish({ title, questions, settings });
       if (errors.length > 0) throw new Error(`BAD_REQUEST: ${errors[0]}`);
     }
 
@@ -107,10 +109,7 @@ export async function handleAdminExamAction(
       linkedFolderName: body.linkedFolderName ? String(body.linkedFolderName).trim() : null,
       questions,
       parseWarnings: Array.isArray(body.parseWarnings) ? body.parseWarnings.map(String) : [],
-      settings:
-        body.settings && typeof body.settings === 'object' && !Array.isArray(body.settings)
-          ? (body.settings as ExamSettings)
-          : {},
+      settings,
       createdAt: now,
       updatedAt: now,
       createdBy: user.email || user.uid,
@@ -140,7 +139,7 @@ export async function handleAdminExamAction(
         : current.settings;
 
     if (nextPublished) {
-      const errors = validateExamForPublish({ title: nextTitle, questions: nextQuestions });
+      const errors = validateExamForPublish({ title: nextTitle, questions: nextQuestions, settings: nextSettings });
       if (errors.length > 0) {
         throw new Error(`BAD_REQUEST: ${errors[0]}`);
       }

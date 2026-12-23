@@ -44,7 +44,7 @@ export const ExamCard: React.FC<ExamCardProps> = ({
             <h3 style={{ margin: 0, fontSize: '1rem', color: '#0f172a', wordBreak: 'break-word' }}>{exam.title}</h3>
             <div style={{ fontSize: '0.8rem', color: '#64748b', marginTop: '3px', display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
               {exam.folderCode && <span>{exam.folderCode}</span>}
-              <span>• {exam.questionCount} سؤال</span>
+              {exam.questionCount > 0 && <span>• {exam.questionCount} سؤال</span>}
               {exam.sourceFileName && <span>• {exam.sourceFileName}</span>}
               {exam.linkedFolderName && (
                 <span style={{ color: '#0369a1', fontWeight: 600 }}>• مرتبط بـ: {exam.linkedFolderName}</span>

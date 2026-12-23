@@ -73,7 +73,7 @@ export const ExamPageModal: React.FC<ExamPageModalProps> = ({ title, page, quest
           </span>
           <button type="button" className="exams-page-close" onClick={onClose} aria-label="إغلاق"><X size={20} /></button>
         </div>
-        <iframe ref={frameRef} className="exams-page-frame" title={title} sandbox="allow-scripts allow-modals" srcDoc={html ?? ''} />
+        <iframe ref={frameRef} className="exams-page-frame" title={title} sandbox="allow-scripts allow-modals" srcDoc={html} />
       </div>
     </div>,
     document.body

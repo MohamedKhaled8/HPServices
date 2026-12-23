@@ -23,9 +23,10 @@ export function isQuestionCorrect(
   return expected.every((id, index) => id === actual[index]);
 }
 
-export function validateExamForPublish(exam: Pick<ExamDocument, 'title' | 'questions'>): string[] {
+export function validateExamForPublish(exam: Pick<ExamDocument, 'title' | 'questions' | 'settings'>): string[] {
   const errors: string[] = [];
   if (!exam.title.trim()) errors.push('يجب إدخال عنوان للامتحان قبل النشر.');
+  if (exam.settings?.page && exam.settings.pageOnly) return errors;
   if (!Array.isArray(exam.questions) || exam.questions.length === 0) {
     errors.push('لا يمكن نشر امتحان بدون أسئلة.');
     return errors;

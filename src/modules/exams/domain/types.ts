@@ -19,6 +19,8 @@ export interface ExamSettings {
   randomizeOrder?: boolean;
   /** The uploaded HTML page, shown to students as it is. */
   page?: string;
+  /** The site could not read the page's questions: it is shown as it is, and no result is saved. */
+  pageOnly?: boolean;
   [key: string]: unknown;
 }
 
@@ -66,6 +68,7 @@ export interface ExamParseResult {
   ambiguousPreviewRows?: string[][];
   limitationError?: string;
   page?: string;
+  pageOnly?: boolean;
 }
 
 export interface PublicExamSummary {

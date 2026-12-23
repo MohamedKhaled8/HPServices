@@ -97,7 +97,7 @@ export const FolderExamsDropdown: React.FC<FolderExamsDropdownProps> = ({
                 </span>
                 <span className="exams-dropdown-item-title">{exam.title}</span>
               </span>
-              <span className="exams-dropdown-item-meta">{exam.questionCount} سؤال</span>
+              {exam.questionCount > 0 && <span className="exams-dropdown-item-meta">{exam.questionCount} سؤال</span>}
             </button>
           ))}
         </div>
