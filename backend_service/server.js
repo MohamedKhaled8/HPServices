@@ -8,6 +8,7 @@ const automationCrypto = require('./automationCrypto');
 automationCrypto.initFromEnv();
 
 const { runCuitStep, isCuitStep, checkReachable, CuitError } = require('./cuitAutomation');
+const { readSiteDoc } = require('./siteDocs');
 const { selfHealingLocator, healingSelect, healingButton, healingInput } = require('./selfHealingSelector');
 
 const app = express();
@@ -70,7 +71,7 @@ async function requireAutomationAdmin(req, res, next) {
     }
     try {
         const decoded = await admin.auth().verifyIdToken(m[1]);
-        const snap = await admin.firestore().doc(`admins/${decoded.uid}`).get();
+        const snap = await readSiteDoc(admin.firestore(), `admins/${decoded.uid}`, m[1]);
         const ok = snap.exists && snap.data()?.isAdmin === true;
         if (!ok) {
             return res.status(403).json({ success: false, error: 'صلاحيات غير كافية (مشرف فقط).' });
@@ -2246,6 +2247,7 @@ async function requireAdminOrSelf(req, res, next) {
     try {
         const decoded = await admin.auth().verifyIdToken(m[1]);
         req.user = decoded; // { uid, email, ... }
+        req.idToken = m[1];
         return next();
     } catch (e) {
         return res.status(401).json({ success: false, error: 'رمز الدخول غير صالح أو منتهٍ.' });
@@ -2256,7 +2258,7 @@ async function getWapilotCredentials(reqBody) {
     let prefs = {};
     if (firebaseAutomationAuthReady && admin.apps && admin.apps.length > 0) {
         try {
-            const prefsSnap = await admin.firestore().doc('config/adminPreferences').get();
+            const prefsSnap = await readSiteDoc(admin.firestore(), 'config/adminPreferences');
             prefs = prefsSnap.exists ? prefsSnap.data() : {};
         } catch (e) {
             console.error('Error fetching adminPrefs in backend:', e);
@@ -2379,7 +2381,7 @@ app.post('/api/whatsapp/notify', requireAdminOrSelf, async (req, res) => {
         // Check if user is admin
         let isAdmin = false;
         if (firebaseAutomationAuthReady && admin.apps && admin.apps.length > 0 && uid) {
-            const adminSnap = await admin.firestore().doc(`admins/${uid}`).get();
+            const adminSnap = await readSiteDoc(admin.firestore(), `admins/${uid}`, req.idToken);
             isAdmin = adminSnap.exists && adminSnap.data()?.isAdmin === true;
         } else if (!firebaseAutomationAuthReady || !admin.apps || admin.apps.length === 0) {
             // Dev environment fallback
@@ -2389,7 +2391,7 @@ app.post('/api/whatsapp/notify', requireAdminOrSelf, async (req, res) => {
         // Fetch admin preferences for Wapilot settings
         let prefs = {};
         if (firebaseAutomationAuthReady && admin.apps && admin.apps.length > 0) {
-            const prefsSnap = await admin.firestore().doc('config/adminPreferences').get();
+            const prefsSnap = await readSiteDoc(admin.firestore(), 'config/adminPreferences');
             prefs = prefsSnap.exists ? prefsSnap.data() : {};
         }
 
@@ -2432,14 +2434,14 @@ app.post('/api/whatsapp/notify', requireAdminOrSelf, async (req, res) => {
 
         if (firebaseAutomationAuthReady && admin.apps && admin.apps.length > 0) {
             // Fetch request data
-            const requestSnap = await admin.firestore().doc(`serviceRequests_${serviceId}/${requestId}`).get();
+            const requestSnap = await readSiteDoc(admin.firestore(), `serviceRequests_${serviceId}/${requestId}`, req.idToken);
             if (requestSnap.exists) {
                 const requestData = requestSnap.data();
                 // Security check: must be admin or the request owner
                 if (!isAdmin && requestData.studentId !== uid) {
                     return res.status(403).json({ success: false, error: 'غير مصرح لك بإرسال تنبيه لهذا الطلب.' });
                 }
-                const studentSnap = await admin.firestore().doc(`students/${requestData.studentId}`).get();
+                const studentSnap = await readSiteDoc(admin.firestore(), `students/${requestData.studentId}`, req.idToken);
                 if (studentSnap.exists) {
                     const studentData = studentSnap.data();
                     whatsappNumber = studentData.whatsappNumber || whatsappNumber;

@@ -9,11 +9,11 @@ import { createClient } from '@supabase/supabase-js';
  * VITE_ variables have not been set yet; prefer env vars.
  */
 const DEFAULT_SUPABASE_URL = 'https://dwvicjxlgwcdmladabyl.supabase.co';
-const DEFAULT_SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImR3dmljanhsZ3djZG1sYWRhYnlsIiwic3RvaWUiOiFBbm9iIiwiJpYXQiOjE3Njk1MzI3OTAsImV4cCI6MjA4NTEwODc5MH0.aBH4ytt9pZRGhtblBmpgUU22dQ0LYDchyIgLlghLKhnkI';
+const DEFAULT_SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImR3dmljanhsZ3djZG1sYWRhYnlsIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Njk1MzI3OTAsImV4cCI6MjA4NTEwODc5MH0.aBH4ytt9pZRGhtblBmpgUU22dQ0LYDchyIlghLKhnkI';
 
 const env = (import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env ?? ({} as Record<string, string | undefined>);
-const supabaseUrl = (env.VITE_SUPABASE_URL || '').trim() || DEFAULT_SUPABASE_URL;
-const supabaseKey = (env.VITE_SUPABASE_ANON_KEY || '').trim() || DEFAULT_SUPABASE_ANON_KEY;
+export const SUPABASE_URL = (env.VITE_SUPABASE_URL || '').trim() || DEFAULT_SUPABASE_URL;
+export const SUPABASE_KEY = (env.VITE_SUPABASE_ANON_KEY || '').trim() || DEFAULT_SUPABASE_ANON_KEY;
 
 if (!env.VITE_SUPABASE_URL || !env.VITE_SUPABASE_ANON_KEY) {
   console.warn(
@@ -21,6 +21,6 @@ if (!env.VITE_SUPABASE_URL || !env.VITE_SUPABASE_ANON_KEY) {
   );
 }
 
-export const supabase = createClient(supabaseUrl, supabaseKey);
+export const supabase = createClient(SUPABASE_URL, SUPABASE_KEY);
 
 export const ASSIGNMENTS_BUCKET = 'assignments';

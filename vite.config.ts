@@ -1,6 +1,7 @@
 import { createRequire } from 'module'
 import { existsSync } from 'fs'
 import { resolve } from 'path'
+import { fileURLToPath } from 'url'
 import dotenv from 'dotenv'
 import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
@@ -40,9 +41,10 @@ function examsDevMiddlewarePlugin(): Plugin {
     configureServer(server) {
       server.middlewares.use(async (req, res, next) => {
         const url = req.url || ''
-        if (!url.startsWith('/api/exams') && !url.startsWith('/api/getDriveToken')) return next()
+        const localApi = ['exams', 'getDriveToken', 'siteDatabase'].find((name) => url.startsWith(`/api/${name}`))
+        if (!localApi) return next()
         try {
-          const modPath = url.startsWith('/api/exams') ? './api/exams.ts' : './api/getDriveToken.ts'
+          const modPath = `./api/${localApi}.ts`
           const { tsImport } = await import('tsx/esm/api')
           const mod = await tsImport(modPath, import.meta.url)
           const handler = mod.default || mod
@@ -92,6 +94,15 @@ function examsDevMiddlewarePlugin(): Plugin {
 
 export default defineConfig({
   base: '/',
+  resolve: {
+    alias: [
+      // The site's Firestore calls can continue on the Supabase copy when the daily limit is used up.
+      {
+        find: /^firebase\/firestore$/,
+        replacement: fileURLToPath(new URL('./src/modules/databaseFallback/firestore.ts', import.meta.url)),
+      },
+    ],
+  },
   plugins: [
     telemetryDevMiddlewarePlugin(),
     examsDevMiddlewarePlugin(),

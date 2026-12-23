@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { getAuth } from 'firebase-admin/auth';
-import { getFirestore } from 'firebase-admin/firestore';
+import { siteReader } from './_siteDatabase.js';
 import {
   applySecurityHeaders,
   getHmacSecret,
@@ -469,7 +469,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     if (adminSdkAvailable) {
-      const db = getFirestore();
+      const db = await siteReader();
       try {
         const catalogSnap = await db.collection('config').doc('finalReviewVideos').get();
         if (catalogSnap.exists) {
@@ -551,7 +551,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         }
       }
 
-      const db = getFirestore();
+      const db = await siteReader();
       const now = Date.now();
       if (!isPublicVideo) {
         const cachedEnt = entitlementCache.get(uid);
@@ -712,7 +712,7 @@ async function handleCatalogAction(res: VercelResponse) {
   let snapshot: StudentCatalogSnapshot | null = null;
   try {
     initTelemetryFirebaseAdmin();
-    const snap = await getFirestore().collection('config').doc('finalReviewVideos').get();
+    const snap = await (await siteReader()).collection('config').doc('finalReviewVideos').get();
     snapshot = toStudentCatalog(snap.exists ? snap.data() : undefined);
     if (snap.exists) void writeRtdbCatalog(snapshot);
   } catch (err) {
@@ -762,7 +762,7 @@ async function handleSyncEntitlementsAction(
   } catch {
     return res.status(401).json({ error: 'Unauthorized' });
   }
-  const db = getFirestore();
+  const db = await siteReader();
   if (!(await db.collection('admins').doc(callerUid).get()).exists) {
     return res.status(403).json({ error: 'Forbidden' });
   }
