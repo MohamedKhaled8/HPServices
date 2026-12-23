@@ -14,6 +14,7 @@ import {
   Eye,
   Download,
   Edit2,
+  Mail,
   Trash2,
   Folder
 } from 'lucide-react';
@@ -75,6 +76,7 @@ export interface AdminRequestsTableProps {
   handleDownloadAll: (request: ServiceRequest) => Promise<void>;
   handleDeleteRequest: (requestId: string, serviceId: string) => Promise<void>;
   onEditRequest: (request: ServiceRequest) => void;
+  onNewAccount: (request: ServiceRequest) => void;
   onViewAssignedFiles: (studentName: string, files: AssignedFile[]) => void;
   getStatusBadge: (status: string | undefined) => React.ReactNode;
   getServiceName?: (serviceId: string) => string;
@@ -128,6 +130,7 @@ export const AdminRequestsTable: React.FC<AdminRequestsTableProps> = ({
   handleDownloadAll,
   handleDeleteRequest,
   onEditRequest,
+  onNewAccount,
   onViewAssignedFiles,
   getStatusBadge,
   getServiceName,
@@ -466,7 +469,7 @@ export const AdminRequestsTable: React.FC<AdminRequestsTableProps> = ({
                 case '4': rowValues = [colNameVal, colNationalIdVal, colWhatsappVal, colDiplomaTypeVal, colDiplomaYearVal, colTrackVal, colEpOrderNumberVal]; break;
                 case '5': rowValues = [colNameVal, colWhatsappVal, colTrackVal, colTotalPriceVal, colSpecializationVal]; break;
                 case '6': rowValues = [colNameVal, colNameEnVal, colNationalIdVal, colEmailVal, colWhatsappVal, colServiceTypeVal, colAddressVal, colTotalPriceVal]; break;
-                case '7': rowValues = [colNameVal, colNameEnVal, colNationalIdVal, colEmailVal, colWhatsappVal, colTransTypeVal, colExamLangVal, retake?.modules || '-', String(retake?.count || '-'), retake?.language || '-', colTotalPriceVal, colDtFawryCodeVal, cuitRecord.cuitEmail || ownAccount?.cuitEmail || '-', cuitRecord.cuitAccessCode || ownAccount?.cuitAccessCode || '-', cuitRecord.cuitAppointments?.join(' / ') || '-']; break;
+                case '7': rowValues = [colNameVal, colNameEnVal, colNationalIdVal, colEmailVal, colWhatsappVal, colTransTypeVal, colExamLangVal, retake?.modules || '-', String(retake?.count || '-'), retake?.language || '-', colTotalPriceVal, colDtFawryCodeVal, cuitRecord.cuitEmail || ownAccount?.cuitEmail || '-', cuitRecord.cuitAccessCode || ownAccount?.cuitAccessCode || '-', cuitRecord.cuitAppointments?.join(' / ') || '-', cuitRecord.cuitNewEmail || '-']; break;
                 case '8': rowValues = [colNameVal, colWhatsappVal, colAddressVal, colTrackVal]; break;
                 case '9': rowValues = [colStudentNamesVal, colLeaderWhatsappVal, colTrackVal, colProjectTitleVal, colGroupLinkVal]; break;
                 case '10': rowValues = [colNameVal, colWhatsappVal, colDiplomaYearVal, colTrackVal, colDiplomaTypeVal, colTotalPriceVal]; break;
@@ -782,6 +785,17 @@ export const AdminRequestsTable: React.FC<AdminRequestsTableProps> = ({
                         >
                           <Edit2 size={14} />
                         </button>
+                        {String(request.serviceId) === '7' && request.id && (
+                          <button
+                            type="button"
+                            onClick={(e) => { e.preventDefault(); e.stopPropagation(); onNewAccount(request); }}
+                            title="إيميل جديد"
+                            aria-label="إيميل جديد"
+                            style={{ padding: '4px', background: '#f0fdfa', color: '#0f766e', border: '1px solid #ccfbf1', borderRadius: '5px', display: 'flex', alignItems: 'center', justifyContent: 'center', minWidth: '28px', minHeight: '28px', cursor: 'pointer' }}
+                          >
+                            <Mail size={14} />
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={(e) => { e.preventDefault(); e.stopPropagation(); handleDeleteRequest(request.id || '', request.serviceId); }}

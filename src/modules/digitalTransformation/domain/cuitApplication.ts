@@ -25,6 +25,34 @@ export function reusableCuitAccount(records: CuitAccountRecord[], requestId: str
     : null;
 }
 
+interface SavedAccount extends Partial<CuitAccount> {
+  cuitNewEmail?: string;
+  cuitRequestId?: string;
+  cuitPreviousAccounts?: (Partial<CuitAccount> & { cuitRequestId?: string })[];
+}
+
+/**
+ * What to save when the admin gives a request another account: the new account takes over, its email also shows in
+ * the table's own column, and the account that was there before is kept.
+ */
+export function newAccountPatch(record: SavedAccount, account: CuitAccount, cuitRequestId = ''): SavedAccount {
+  const { cuitEmail, cuitMailPassword = '', cuitAccessCode = '', cuitRequestId: oldRequestId = '' } = record;
+  const replaced = cuitEmail && (cuitEmail !== account.cuitEmail || cuitAccessCode !== account.cuitAccessCode);
+  return {
+    cuitEmail: account.cuitEmail,
+    cuitMailPassword: account.cuitMailPassword || '',
+    cuitAccessCode: account.cuitAccessCode,
+    cuitNewEmail: account.cuitEmail,
+    cuitRequestId,
+    ...(replaced && {
+      cuitPreviousAccounts: [
+        ...(record.cuitPreviousAccounts || []),
+        { cuitEmail, cuitMailPassword, cuitAccessCode, cuitRequestId: oldRequestId }
+      ]
+    })
+  };
+}
+
 /** The saved payment code while it can still be paid. Codes from the old site have no expiry and stay valid. */
 export function usableFawryCode(
   record: { fawryCode?: string; fawryCodeExpiresAt?: string } | null | undefined,

@@ -115,6 +115,14 @@ test('an existing account is recognised by its national ID, not by a used phone 
     assert.equal(c.isAlreadyRegistered(''), false);
 });
 
+test('a used email is told apart from other refusals', () => {
+    assert.equal(c.isEmailTaken('البريد الإلكتروني مستخدم بالفعل.'), true);
+    assert.equal(c.isEmailTaken('The email has already been taken.'), true);
+    assert.equal(c.isEmailTaken('البريد الإلكتروني غير صحيح.'), false);
+    assert.equal(c.isEmailTaken('هذا الرقم القومي مستخدم بالفعل.'), false);
+    assert.equal(c.isEmailTaken(''), false);
+});
+
 test("a student's own account carries on from the request they started", () => {
     const booked = { id: '9', type: c.SERVICE_TYPES.exam, canBook: false, pay: '/applicant/confirm-request/9' };
     const newer = { ...booked, id: '10' };

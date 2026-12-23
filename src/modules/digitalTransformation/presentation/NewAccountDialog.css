@@ -1,0 +1,182 @@
+.new-account {
+  width: min(440px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  padding: 24px;
+  overflow-y: auto;
+  border: 0;
+  border-radius: 16px;
+  background: #fff;
+  color: #1e293b;
+  font-family: inherit;
+  line-height: 1.7;
+  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.25);
+  animation: new-account-in 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.new-account::backdrop {
+  background: rgba(15, 23, 42, 0.5);
+  animation: new-account-fade 0.22s ease-out;
+}
+
+.new-account h3,
+.new-account p {
+  margin: 0;
+}
+
+.new-account h3 {
+  font-size: 1.2rem;
+}
+
+.new-account-student,
+.new-account .new-account-hint {
+  color: #475569;
+  font-size: 0.875rem;
+}
+
+.new-account-stage {
+  display: grid;
+  margin-top: 20px;
+  animation: new-account-in 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.new-account p.new-account-stage {
+  display: block;
+  margin-top: 20px;
+}
+
+.new-account label {
+  margin: 12px 0 6px;
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.new-account label span {
+  color: #475569;
+  font-weight: 400;
+}
+
+.new-account input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 48px;
+  padding: 0 14px;
+  border: 1px solid #94a3b8;
+  border-radius: 10px;
+  background: #fff;
+  color: #0f172a;
+  font: inherit;
+  font-size: 16px;
+  text-align: left;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.new-account input:focus {
+  border-color: #2563eb;
+  outline: 0;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.2);
+}
+
+.new-account input:disabled {
+  background: #f1f5f9;
+}
+
+.new-account input.new-account-code {
+  font-size: 1.4rem;
+  letter-spacing: 0.3em;
+  text-align: center;
+}
+
+.new-account-hint {
+  padding-top: 8px;
+}
+
+.new-account-done {
+  color: #166534;
+  font-weight: 600;
+}
+
+.new-account .new-account-progress:not(:empty) {
+  margin-top: 16px;
+  color: #1d4ed8;
+  font-weight: 600;
+}
+
+.new-account .new-account-problem {
+  margin-top: 16px;
+  padding: 12px;
+  border-radius: 10px;
+  background: #fef2f2;
+  color: #b91c1c;
+  overflow-wrap: anywhere;
+}
+
+.new-account-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 24px;
+}
+
+.new-account-actions button {
+  flex: 1 1 110px;
+  min-height: 48px;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  background: #fff;
+  color: #334155;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.15s ease, transform 0.1s ease;
+}
+
+.new-account-actions button:hover {
+  background: #f1f5f9;
+}
+
+.new-account-actions .new-account-run {
+  flex-grow: 2;
+  border-color: #2563eb;
+  background: #2563eb;
+  color: #fff;
+}
+
+.new-account-actions .new-account-run:hover {
+  background: #1d4ed8;
+}
+
+.new-account-actions button:active {
+  transform: scale(0.98);
+}
+
+.new-account-actions button:focus-visible {
+  outline: 3px solid rgba(37, 99, 235, 0.45);
+  outline-offset: 2px;
+}
+
+.new-account-actions button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+@keyframes new-account-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+
+@keyframes new-account-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .new-account,
+  .new-account::backdrop,
+  .new-account-stage {
+    animation: none;
+  }
+}

@@ -4,7 +4,7 @@ import {
   getDigitalTransformationCodesByStudent,
   saveDigitalTransformationCode
 } from '../services/firebaseService';
-import { cuitRequestSpec, reusableCuitAccount, usableFawryCode } from '../modules/digitalTransformation/domain/cuitApplication';
+import { cuitRequestSpec, newAccountPatch, reusableCuitAccount, usableFawryCode } from '../modules/digitalTransformation/domain/cuitApplication';
 import { ownCuitAccount } from '../modules/digitalTransformation/domain/ownAccount';
 import {
   automationApiMissingMessage,
@@ -19,6 +19,9 @@ export interface CuitRecord {
   cuitEmail?: string;
   cuitMailPassword?: string;
   cuitAccessCode?: string;
+  /** An account the admin gave from the dashboard; it is used instead of the one in the student's form. */
+  cuitNewEmail?: string;
+  cuitPreviousAccounts?: Partial<CuitRecord>[];
   /** The request's own id on the site; one account can hold several requests (e.g. a module retake). */
   cuitRequestId?: string;
   cuitAppointments?: string[];
@@ -75,6 +78,78 @@ async function once<T>(requestId: string, task: () => Promise<T>): Promise<T> {
 export const getCuitRecord = (requestId: string): Promise<CuitRecord | null> =>
   getDigitalTransformationCodeByRequest(requestId);
 
+const applicantOf = (request: ServiceRequest, student: StudentData | null) => {
+  const rd = request.data || {};
+  return {
+    fullNameEnglish: rd.full_name_english || student?.vehicleNameEnglish || student?.fullNameEnglish || '',
+    nationalID: rd.national_id || student?.nationalID || '',
+    phone: rd.whatsapp_number || student?.whatsappNumber || ''
+  };
+};
+
+/** Loads the request's saved account and returns it with a function that saves changes to both. */
+async function openRecord(request: ServiceRequest, student: StudentData | null) {
+  const requestId = request.id || '';
+  const applicant = applicantOf(request, student);
+  const record: CuitRecord = { ...(await getCuitRecord(requestId)) };
+  const save = async (patch: CuitRecord) => {
+    Object.assign(record, patch);
+    await saveDigitalTransformationCode({
+      ...patch,
+      requestId,
+      studentId: request.studentId || '',
+      fullNameArabic: request.data?.full_name_arabic || student?.fullNameArabic || '',
+      fullNameEnglish: applicant.fullNameEnglish,
+      phone: applicant.phone
+    });
+  };
+  return { applicant, record, save };
+}
+
+export type NewAccountResult = 'ready' | 'needsCode' | 'resetSent';
+
+/**
+ * Gives a request the account the admin typed, before applyOnCuit books with it.
+ * With a password: logs in and places the request, and saves the account only once the site accepted it.
+ * Without one: a new email is registered, which needs the code the student receives ('needsCode', then call again
+ * with `code`); an email that already has an account gets the site's own reset link ('resetSent').
+ */
+export function setNewCuitAccount(
+  request: ServiceRequest,
+  student: StudentData | null,
+  { email, password, code }: { email: string; password: string; code?: string }
+): Promise<NewAccountResult> {
+  const requestId = request.id || '';
+  return once(requestId, async () => {
+    const { applicant, record, save } = await openRecord(request, student);
+    if (record.cuitBookedAt || record.fawryCode) {
+      throw new Error('الطالب ده متقدم له قبل كده ومواعيده محجوزة، فمش هينفع نقدّم له مرة تانية.');
+    }
+    if (password) {
+      const { siteRequestId } = await callStep<{ siteRequestId: string }>('request', requestId, {
+        email,
+        accessCode: password,
+        ...cuitRequestSpec(request.data || {}),
+        ownAccount: true
+      });
+      await save(newAccountPatch(record, { cuitEmail: email, cuitAccessCode: password }, siteRequestId));
+      return 'ready';
+    }
+    const result = await callStep<{ accessCode?: string; needsCode?: boolean; resetSent?: boolean }>(
+      code ? 'finishEmail' : 'startEmail',
+      requestId,
+      { ...applicant, email, code }
+    );
+    if (result.accessCode) {
+      // Pressed again after the booking failed: the request already placed with this account is kept.
+      const placed = record.cuitEmail === email ? record.cuitRequestId : '';
+      await save(newAccountPatch(record, { cuitEmail: email, cuitAccessCode: result.accessCode }, placed));
+      return 'ready';
+    }
+    return result.resetSent ? 'resetSent' : 'needsCode';
+  });
+}
+
 /**
  * Registers the student (or uses their own account, or the one from their earlier request), places the request and books
  * the exam dates. Every result is saved before the next step starts, so running it again after a failure
@@ -88,27 +163,10 @@ export function applyOnCuit(
   const requestId = request.id || '';
   return once(requestId, async () => {
     const rd = request.data || {};
-    const applicant = {
-      fullNameEnglish: rd.full_name_english || student?.vehicleNameEnglish || student?.fullNameEnglish || '',
-      nationalID: rd.national_id || student?.nationalID || '',
-      phone: rd.whatsapp_number || student?.whatsappNumber || ''
-    };
-
-    const record: CuitRecord = { ...(await getCuitRecord(requestId)) };
-    const save = async (patch: CuitRecord) => {
-      Object.assign(record, patch);
-      await saveDigitalTransformationCode({
-        ...patch,
-        requestId,
-        studentId: request.studentId || '',
-        fullNameArabic: rd.full_name_arabic || student?.fullNameArabic || '',
-        fullNameEnglish: applicant.fullNameEnglish,
-        phone: applicant.phone
-      });
-    };
+    const { applicant, record, save } = await openRecord(request, student);
 
     if (record.cuitBookedAt) return record.cuitAppointments || [];
-    const own = ownCuitAccount(rd);
+    const own = record.cuitNewEmail ? null : ownCuitAccount(rd);
     const spec = { ...cuitRequestSpec(rd), ownAccount: Boolean(own) };
     // Read again on every try until the request is placed, so a corrected email or code is picked up.
     if (own && !record.cuitRequestId) {

@@ -1,6 +1,6 @@
 // Digital transformation on the new site (cuit.scu.eg). The old eksc.usc.edu.eg automation stays in server.js.
 // The work is split into steps so the dashboard saves the mailbox and the access code before the next step runs:
-//   mailbox -> register -> request -> book ... (the center approves) ... -> payment
+//   mailbox -> register (or, with an email the admin types, startEmail -> finishEmail) -> request -> book ... (the center approves) ... -> payment
 // A student who already has an account (an earlier request, or a module retake) skips mailbox and register.
 
 const crypto = require('crypto');
@@ -125,7 +125,7 @@ async function openMailbox(account) {
 
 // ---------- page helpers ----------
 
-async function withPage(task) {
+async function openBrowserPage() {
     const browser = await chromium.launch({
         headless: true,
         args: ['--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage']
@@ -141,6 +141,11 @@ async function withPage(task) {
             document.head.appendChild(style);
         })
     );
+    return { browser, page };
+}
+
+async function withPage(task) {
+    const { browser, page } = await openBrowserPage();
     try {
         return await task(page);
     } catch (error) {
@@ -219,58 +224,155 @@ async function fillRegistration(page, applicant) {
  */
 const submittedCodes = new Map();
 
-async function register(data) {
+/** The access code of an account this server already made for the email, or '' when there is none. */
+async function codeSentBefore(email) {
+    const sentCode = submittedCodes.get(email);
+    if (!sentCode) return '';
+    return withPage((page) => login(page, { email, accessCode: sentCode })).then(
+        () => sentCode,
+        (error) => {
+            if (error instanceof LoginRefused) return '';
+            throw error;
+        }
+    );
+}
+
+/** Gives the site an email to register. The page then shows the box for the emailed code, or the data form. */
+async function sendVerification(page, email) {
+    await open(page, '/applicant/verify');
+    await page.fill('#email', email);
+    await submit(page, page.locator('form[action*="/applicant/verify/send"] button[type="submit"]'));
+}
+
+async function enterVerificationCode(page, code) {
+    await page.fill('#code', code);
+    await submit(page, page.locator('button:has-text("تحقق من الرمز")').first());
+    if (!(await page.locator('#applicantForm').count())) {
+        throw new CuitError(`الموقع لم يقبل رمز التحقق: ${(await siteErrors(page)) || 'بدون سبب'}`);
+    }
+}
+
+/** Fills the open data form and sends it; returns the account's access code. */
+async function submitRegistration(page, email, applicant) {
+    const accessCode = (await page.inputValue('#access_code')).trim();
+    if (!accessCode) throw new CuitError('كود الدخول لم يظهر في الموقع.');
+    await fillRegistration(page, applicant);
+    await snapshot(page, 'register-filled');
+    submittedCodes.set(email, accessCode);
+    await submit(page, page.locator('#applicantForm button[type="submit"]'));
+    await snapshot(page, 'after-register');
+    if (page.url().includes('/applicant/register')) {
+        const reason = await siteErrors(page);
+        // With no reason shown, the account may still have been made, so its code is kept for the retry.
+        if (reason) submittedCodes.delete(email);
+        if (core.isAlreadyRegistered(reason)) {
+            throw new CuitError(
+                'الطالب ده عنده حساب قديم على موقع الجامعة، والموقع بيرفض حساب تاني بنفس الرقم القومي. اضغط زرار "إيميل جديد" واكتب إيميله القديم والباسورد. لو ناسي الباسورد سيبه فاضي، والموقع هيبعت له رابط على إيميله.'
+            );
+        }
+        throw new CuitError(`الموقع رفض بيانات الطالب: ${reason || 'بدون سبب'}`);
+    }
+    return { accessCode };
+}
+
+function requireApplicant(data) {
     const { applicant, errors } = core.prepareApplicant(data);
     if (errors.length) throw new CuitError(errors.join('، '));
-    const sentCode = submittedCodes.get(data.email);
-    if (sentCode) {
-        const works = await withPage((page) => login(page, { email: data.email, accessCode: sentCode })).then(
-            () => true,
-            (error) => {
-                if (error instanceof LoginRefused) return false;
-                throw error;
-            }
-        );
-        if (works) return { accessCode: sentCode };
-    }
+    return applicant;
+}
+
+async function register(data) {
+    const applicant = requireApplicant(data);
+    const accessCode = await codeSentBefore(data.email);
+    if (accessCode) return { accessCode };
     const mailbox = await openMailbox(data);
 
     return withPage(async (page) => {
-        await open(page, '/applicant/verify');
-        await page.fill('#email', data.email);
-        await submit(page, page.locator('form[action*="/applicant/verify/send"] button[type="submit"]'));
+        await sendVerification(page, data.email);
         // A retry with an email that was already verified goes straight to the data form, with no code.
         if (!(await page.locator('#applicantForm').count())) {
             if (!(await page.locator('#code').count())) {
                 throw new CuitError(`الموقع لم يرسل رمز التحقق: ${(await siteErrors(page)) || 'بدون سبب'}`);
             }
-            await page.fill('#code', await mailbox.waitForCode());
-            await submit(page, page.locator('button:has-text("تحقق من الرمز")').first());
-            if (!(await page.locator('#applicantForm').count())) {
-                throw new CuitError(`الموقع لم يقبل رمز التحقق: ${(await siteErrors(page)) || 'بدون سبب'}`);
-            }
+            await enterVerificationCode(page, await mailbox.waitForCode());
         }
-
-        const accessCode = (await page.inputValue('#access_code')).trim();
-        if (!accessCode) throw new CuitError('كود الدخول لم يظهر في الموقع.');
-        await fillRegistration(page, applicant);
-        await snapshot(page, 'register-filled');
-        submittedCodes.set(data.email, accessCode);
-        await submit(page, page.locator('#applicantForm button[type="submit"]'));
-        await snapshot(page, 'after-register');
-        if (page.url().includes('/applicant/register')) {
-            const reason = await siteErrors(page);
-            // With no reason shown, the account may still have been made, so its code is kept for the retry.
-            if (reason) submittedCodes.delete(data.email);
-            if (core.isAlreadyRegistered(reason)) {
-                throw new CuitError(
-                    'الطالب ده متسجل قبل كده على موقع الجامعة بحساب مش من عندنا، فمش هينفع نعمل له حساب جديد. محتاجين كود الدخول من صاحب الحساب.'
-                );
-            }
-            throw new CuitError(`الموقع رفض بيانات الطالب: ${reason || 'بدون سبب'}`);
-        }
-        return { accessCode };
+        return submitRegistration(page, data.email, applicant);
     });
+}
+
+/**
+ * Registration with an email whose inbox we cannot read: its page stays open until the admin types the code
+ * the student received. Kept by email, for a limited time, and only a few at once because the server is small.
+ */
+const waitingPages = new Map();
+const WAITING_LIMIT = 3;
+const WAITING_MS = 10 * 60000;
+
+async function closeWaiting(email) {
+    const waiting = waitingPages.get(email);
+    if (!waiting) return;
+    waitingPages.delete(email);
+    clearTimeout(waiting.timer);
+    await waiting.browser.close().catch(() => {});
+}
+
+/** The site emails a link for a new access code to the address the student registered with. */
+async function sendResetLink(page, email) {
+    await open(page, '/forgot-access-code');
+    await page.fill('input[name="email"]', email);
+    await submit(page, page.locator('form[action*="/forgot-access-code"] button[type="submit"]'));
+    await snapshot(page, 'after-reset');
+    const problem = await siteErrors(page);
+    if (problem) throw new CuitError(`الموقع لم يرسل رابط كود الدخول: ${problem}`);
+    return { resetSent: true };
+}
+
+/**
+ * Step: an email given without its access code. Returns { needsCode } for a new email, { resetSent } for one that
+ * already has an account, or { accessCode } when the site needed no code.
+ */
+async function startEmail(data) {
+    const applicant = requireApplicant(data);
+    const { email } = data;
+    const accessCode = await codeSentBefore(email);
+    if (accessCode) return { accessCode };
+    await closeWaiting(email);
+    if (waitingPages.size >= WAITING_LIMIT) {
+        throw new CuitError('فيه 3 طلاب مستنيين رمز التحقق دلوقتي. خلّص واحد منهم الأول، أو جرّب بعد 10 دقايق.');
+    }
+    const { browser, page } = await openBrowserPage();
+    let keep = false;
+    try {
+        await sendVerification(page, email);
+        await snapshot(page, 'verify-email');
+        if (await page.locator('#applicantForm').count()) return await submitRegistration(page, email, applicant);
+        if (await page.locator('#code').count()) {
+            keep = true;
+            const timer = setTimeout(() => closeWaiting(email), WAITING_MS);
+            waitingPages.set(email, { browser, page, timer });
+            return { needsCode: true };
+        }
+        const reason = await siteErrors(page);
+        if (core.isEmailTaken(reason) || page.url().includes('/applicant/login')) return await sendResetLink(page, email);
+        throw new CuitError(`الموقع لم يقبل الإيميل: ${reason || 'بدون سبب'}`);
+    } finally {
+        if (!keep) await browser.close().catch(() => {});
+    }
+}
+
+/** Step: finishes startEmail's registration with the code from the student's inbox. A wrong code can be typed again. */
+async function finishEmail(data) {
+    const applicant = requireApplicant(data);
+    const accessCode = await codeSentBefore(data.email);
+    if (accessCode) return { accessCode };
+    const waiting = waitingPages.get(data.email);
+    if (!waiting) throw new CuitError('وقت رمز التحقق خلص. ابدأ من الأول، والموقع هيبعت رمز جديد.');
+    await enterVerificationCode(waiting.page, String(data.code || '').trim());
+    try {
+        return await submitRegistration(waiting.page, data.email, applicant);
+    } finally {
+        await closeWaiting(data.email);
+    }
 }
 
 async function login(page, { email, accessCode, ownAccount }) {
@@ -283,7 +385,7 @@ async function login(page, { email, accessCode, ownAccount }) {
         const reason = (await siteErrors(page)) || 'بدون سبب';
         throw new LoginRefused(
             ownAccount
-                ? `الإيميل أو الباسورد اللي الطالب كتبهم مش شغالين على المنصة (${reason}). راجعهم مع الطالب، وعدّلهم من زرار التعديل، وجرّب تاني.`
+                ? `الإيميل أو الباسورد المكتوبين مش شغالين على المنصة (${reason}). راجعهم مع الطالب، واكتبهم من زرار "إيميل جديد"، وجرّب تاني.`
                 : `الموقع رفض تسجيل الدخول: ${reason}`
         );
     }
@@ -494,7 +596,7 @@ async function payment(data) {
     });
 }
 
-const STEPS = { mailbox: createMailbox, register, request, book, payment };
+const STEPS = { mailbox: createMailbox, register, startEmail, finishEmail, request, book, payment };
 
 /** Whether this server can reach the two sites the automation needs. */
 async function checkReachable() {

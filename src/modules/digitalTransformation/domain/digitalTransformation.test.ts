@@ -15,7 +15,7 @@ import {
   retakeColumns
 } from './retake.ts';
 import { settingsChanges, settingsPatchProblems, type DigitalTransformationSettings } from './configChanges.ts';
-import { cuitRequestSpec, fawryCodeText, reusableCuitAccount, usableFawryCode } from './cuitApplication.ts';
+import { cuitRequestSpec, fawryCodeText, newAccountPatch, reusableCuitAccount, usableFawryCode } from './cuitApplication.ts';
 import { cleanAccountValue, ownAccountProblems, ownCuitAccount } from './ownAccount.ts';
 
 test('the seven modules are the ones we apply for', () => {
@@ -118,6 +118,21 @@ test('a new request reuses the account from another request of the same student'
   assert.deepEqual(reusableCuitAccount(records, 'new'), { cuitEmail: 'b@x.com', cuitMailPassword: 'p', cuitAccessCode: 'c2' });
   assert.deepEqual(reusableCuitAccount(records, 'r2')?.cuitEmail, 'a@x.com');
   assert.equal(reusableCuitAccount([records[2]], 'new'), null);
+});
+
+test('a new account takes over and the one before it is kept', () => {
+  const account = { cuitEmail: 'new@x.com', cuitAccessCode: 'n1' };
+  const first = newAccountPatch({}, account, '77');
+  assert.equal(first.cuitNewEmail, 'new@x.com');
+  assert.equal(first.cuitRequestId, '77');
+  assert.equal('cuitPreviousAccounts' in first, false);
+  assert.equal('cuitPreviousAccounts' in newAccountPatch(first, account, '77'), false);
+
+  const older = { cuitEmail: 'z@x.com', cuitMailPassword: '', cuitAccessCode: 'z', cuitRequestId: '' };
+  const old = { cuitEmail: 'old@x.com', cuitMailPassword: 'p', cuitAccessCode: 'o1', cuitRequestId: '5' };
+  const next = newAccountPatch({ ...old, cuitPreviousAccounts: [older] }, account);
+  assert.equal(next.cuitRequestId, '');
+  assert.deepEqual(next.cuitPreviousAccounts, [older, old]);
 });
 
 test('the automation gets all seven exams, or only the retake modules', () => {

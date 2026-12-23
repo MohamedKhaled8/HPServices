@@ -1,5 +1,6 @@
 import { retakeColumns, RETAKE_REQUEST_KEYS } from '../../../modules/digitalTransformation/domain/retake';
 import { OWN_ACCOUNT_KEYS, ownCuitAccount } from '../../../modules/digitalTransformation/domain/ownAccount';
+import NewAccountDialog from '../../../modules/digitalTransformation/presentation/NewAccountDialog';
 import { fawryCodeText } from '../../../modules/digitalTransformation/domain/cuitApplication';
 import React, { useState, useEffect, useMemo, useRef, useCallback, useDeferredValue } from 'react';
 import { createPortal } from 'react-dom';
@@ -65,7 +66,7 @@ import {
   parseAutomationApiJsonResponse
 } from '../../../utils/automationApi';
 import { triggerWhatsAppNotification } from '../../../utils/whatsapp';
-import { applyOnCuit, fetchCuitPaymentCode, getCuitRecord } from '../../../utils/cuitAutomation';
+import { applyOnCuit, fetchCuitPaymentCode, getCuitRecord, setNewCuitAccount } from '../../../utils/cuitAutomation';
 import type {
   ServiceRequest,
   ServiceRequestWorkflowStatus,
@@ -249,6 +250,7 @@ export const AdminRequestsTab: React.FC<AdminRequestsTabProps> = ({
   } | null>(null);
 
   // Modals state
+  const [newAccountRequest, setNewAccountRequest] = useState<ServiceRequest | null>(null);
   const [editingRequestId, setEditingRequestId] = useState<string | null>(null);
   const [editingServiceId, setEditingServiceId] = useState<string | null>(null);
   const [tempRequestData, setTempRequestData] = useState<any>({});
@@ -820,6 +822,20 @@ export const AdminRequestsTab: React.FC<AdminRequestsTabProps> = ({
       duration: 9000
     });
     return 'applied';
+  };
+
+  /** The "new email" dialog: takes the typed account, then applies and books with it like "submitted" does. */
+  const runNewAccount = async (
+    request: ServiceRequest,
+    account: { email: string; password: string; code?: string },
+    onProgress: (message: string) => void
+  ) => {
+    const student = students[request.studentId] ?? (await getStudentData(request.studentId));
+    const result = await setNewCuitAccount(request, student, account);
+    if (result !== 'ready') return { result, appointments: [] };
+    const appointments = await applyOnCuit(request, student, onProgress);
+    await handleStatusChange(request.id || '', 'submitted', request.serviceId);
+    return { result, appointments };
   };
 
   /** Returns false when the status was left unchanged. */
@@ -2264,6 +2280,7 @@ export const AdminRequestsTab: React.FC<AdminRequestsTabProps> = ({
                 const colCuitEmail = cuitColumn('cuit_email', 'إيميل التقديم', (c, r) => c.cuitEmail || ownCuitAccount(r.data)?.cuitEmail);
                 const colCuitAccess = cuitColumn('cuit_access', 'كود الدخول', (c, r) => c.cuitAccessCode || ownCuitAccount(r.data)?.cuitAccessCode);
                 const colCuitDates = cuitColumn('cuit_dates', 'مواعيد الاختبار', c => c.cuitAppointments?.join(' / '));
+                const colCuitNewEmail = cuitColumn('cuit_new_email', 'الإيميل الجديد', c => c.cuitNewEmail);
                 const colEpOrderNumber = {
                   id: 'ep_order_number',
                   label: 'الرقم المرجعي',
@@ -2301,7 +2318,7 @@ export const AdminRequestsTab: React.FC<AdminRequestsTabProps> = ({
                     columns = [colName, colNameEn, colNationalId, colEmail, colWhatsapp, colServiceType, colAddress, colTotalPrice];
                     break;
                   case '7':
-                    columns = [colName, colNameEn, colNationalId, colEmail, colWhatsapp, colTransType, colExamLang, colRetakeModules, colRetakeCount, colRetakeLanguage, colTotalPrice, colDtFawryCode, colCuitEmail, colCuitAccess, colCuitDates];
+                    columns = [colName, colNameEn, colNationalId, colEmail, colWhatsapp, colTransType, colExamLang, colRetakeModules, colRetakeCount, colRetakeLanguage, colTotalPrice, colDtFawryCode, colCuitEmail, colCuitAccess, colCuitDates, colCuitNewEmail];
                     break;
                   case '8':
                     columns = [colName, colWhatsapp, colAddress, colTrack];
@@ -2680,6 +2697,7 @@ export const AdminRequestsTab: React.FC<AdminRequestsTabProps> = ({
                       viewDocuments={viewDocuments}
                       handleDownloadAll={handleDownloadAll}
                       handleDeleteRequest={handleDeleteRequest}
+                      onNewAccount={setNewAccountRequest}
                       onEditRequest={(request) => {
                         setEditingRequestId(request.id || null);
                         setEditingServiceId(request.serviceId || null);
@@ -2753,6 +2771,14 @@ export const AdminRequestsTab: React.FC<AdminRequestsTabProps> = ({
           </div>
         )}
       </div>
+
+      {newAccountRequest && (
+        <NewAccountDialog
+          studentName={newAccountRequest.data?.full_name_arabic || students[newAccountRequest.studentId]?.fullNameArabic || ''}
+          onRun={(account, onProgress) => runNewAccount(newAccountRequest, account, onProgress)}
+          onClose={() => setNewAccountRequest(null)}
+        />
+      )}
 
       {/* Edit Request Modal */}
       <EditRequestModal

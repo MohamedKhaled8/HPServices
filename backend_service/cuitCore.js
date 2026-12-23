@@ -163,6 +163,10 @@ const htmlToText = (html) =>
 /** The site refuses a second account for the same national ID ("هذا الرقم القومي ... مستخدم بالفعل"). */
 const isAlreadyRegistered = (siteMessage) => /الرقم القومي[^.]*مستخدم بالفعل/.test(normalizeArabic(siteMessage));
 
+/** The site already has an account under this email, as its verify page would say when asked to register it again. */
+const isEmailTaken = (siteMessage) =>
+    /(البريد|الايميل)[^.]*(مستخدم|مسجل|موجود)/.test(normalizeArabic(siteMessage)) || /email[^.]*(taken|registered|exists)/i.test(String(siteMessage || ''));
+
 /** A 7-13 digit number that the page itself labels as the payment code; '' when there is none. */
 function findPaymentCode(text) {
     const m = normalizeArabic(text).match(
@@ -186,7 +190,7 @@ function fawryExpiry(text, now = Date.now()) {
 
 module.exports = {
     bookedDates, fawryExpiry,
-    findPaymentCode, isAlreadyRegistered, hasMailRecords, htmlToText, SERVICE_TYPES, requestModules, siteRequestIdFrom, planNewRequest,
+    findPaymentCode, isAlreadyRegistered, isEmailTaken, hasMailRecords, htmlToText, SERVICE_TYPES, requestModules, siteRequestIdFrom, planNewRequest,
     CUIT_EXAMS, FIXED_ADDRESS, FIXED_GOVERNORATE, normalizeArabic, birthDateFromNationalId, governorateId, parseArabicDate,
     earliestAppointment, prepareApplicant, examLanguageLabel
 };
