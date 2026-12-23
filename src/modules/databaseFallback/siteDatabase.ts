@@ -13,7 +13,7 @@ export interface SiteDatabaseEnv {
   /** Calls a Supabase function; throws RpcError when it answers with an error. */
   rpc: (fn: 'site_read' | 'site_write' | 'site_mode', args: object, keepalive?: boolean) => Promise<any>;
   /** Asks the site's server to check Firestore and switch if needed. Returns the mode after it. */
-  server: (action: 'trip' | 'return') => Promise<SiteMode>;
+  server: (action: 'trip' | 'return' | 'finish') => Promise<SiteMode>;
   /** One direct Firestore read. Rejects with code resource-exhausted when the limit is used up. */
   probe: () => Promise<unknown>;
   storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null;
@@ -41,6 +41,7 @@ const QUEUE_MAX_CHARS = 400_000;
 const MODE_MAX_AGE_MS = 12 * 60 * 60_000;
 const PROBE_EVERY_MS = 60_000;
 const RETURN_EVERY_MS = 5 * 60_000;
+const FINISH_EVERY_MS = 10 * 60_000;
 
 export const errorCode = (err: unknown): string => String((err as { code?: unknown } | null)?.code ?? '');
 
@@ -63,6 +64,7 @@ export class SiteDatabase {
   private readonly listeners = new Set<(mode: SiteMode) => void>();
   private lastProbe = -Infinity;
   private lastReturn = -Infinity;
+  private lastFinish = -Infinity;
   private checking: Promise<void> | null = null;
   private queue: MirrorItem[] = [];
   private sending = false;
@@ -106,7 +108,9 @@ export class SiteDatabase {
   /** Asks the copy which database the site is on. Costs no Firestore reads. */
   async refresh(): Promise<void> {
     try {
-      this.setMode((await this.env.rpc('site_mode', {})) as SiteMode);
+      const mode = (await this.env.rpc('site_mode', {})) as SiteMode;
+      this.setMode(mode);
+      if (mode === 'off') this.askToFinish();
       void this.flush();
     } catch (err) {
       // The copy answers with an error: stay on, or go back to, Firestore. A lost connection changes nothing.
@@ -167,6 +171,13 @@ export class SiteDatabase {
         await this.env.wait(400 * 2 ** attempt);
       }
     }
+  }
+
+  /** The first copy is not complete yet: any open page asks the server to finish it, in the background. */
+  private askToFinish(): void {
+    if (Date.now() - this.lastFinish < FINISH_EVERY_MS) return;
+    this.lastFinish = Date.now();
+    this.env.server('finish').then((mode) => this.setMode(mode), () => undefined);
   }
 
   private askToReturn(): void {

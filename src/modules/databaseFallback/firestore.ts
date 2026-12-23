@@ -68,6 +68,11 @@ document.addEventListener('visibilitychange', () => {
   void site.refresh();
 });
 
+// A page left open for hours also learns when the copy becomes ready.
+setInterval(() => {
+  if (document.visibilityState === 'visible') void site.refresh();
+}, 5 * 60_000);
+
 const gate = createGate(native, site, { visible: () => document.visibilityState === 'visible', wait });
 
 export * from '@firebase/firestore';
