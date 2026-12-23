@@ -1,5 +1,6 @@
 import type { ExamChoice, ExamParseResult, ExamQuestion } from '../domain/types.ts';
 import { parseQuestionsFromText } from './questionHeuristics.ts';
+import { MAX_EXAM_PAGE_CHARS, buildExamPage } from '../domain/examPage.ts';
 import { extractScriptQuestions } from './scriptQuestions.ts';
 
 function makeId(prefix: string, idx: number): string {
@@ -112,12 +113,15 @@ export async function parseHtmlExam(file: File): Promise<ExamParseResult> {
   const structured = fromScript.length > 0 ? fromScript : extractStructuredHtmlQuestions(doc);
   if (structured.length > 0) {
     const reviewCount = structured.filter((q) => q.needsReview).length;
+    const warnings =
+      reviewCount > 0
+        ? [`تم استخراج ${structured.length} سؤال من HTML، ويوجد ${reviewCount} يحتاج مراجعة.`]
+        : [];
+    if (buildExamPage(html, structured) === null) return { questions: structured, warnings };
+    if (html.length <= MAX_EXAM_PAGE_CHARS) return { questions: structured, warnings, page: html };
     return {
       questions: structured,
-      warnings:
-        reviewCount > 0
-          ? [`تم استخراج ${structured.length} سؤال من HTML، ويوجد ${reviewCount} يحتاج مراجعة.`]
-          : [],
+      warnings: [...warnings, 'الملف حجمه كبير، فهيظهر بشكل الموقع العادي بدل شكله الأصلي.'],
     };
   }
 

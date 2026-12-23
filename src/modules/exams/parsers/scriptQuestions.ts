@@ -23,10 +23,31 @@ function sliceArray(source: string, start: number): string | null {
   return null;
 }
 
-function toQuestion(raw: unknown, qIdx: number): ExamQuestion | null {
-  if (!raw || typeof raw !== 'object') return null;
-  const item = raw as Record<string, unknown>;
-  if (typeof item.question !== 'string' || !Array.isArray(item.options)) return null;
+export const TRUE_FALSE_TEXT = /^(?:صح|صواب|خطأ|غلط|true|false)$/i;
+
+export interface RawQuestion extends Record<string, unknown> {
+  question: string;
+  options: unknown[];
+}
+
+function isRawQuestion(raw: unknown): raw is RawQuestion {
+  const item = raw as RawQuestion | null;
+  return typeof item?.question === 'string' && Array.isArray(item.options);
+}
+
+export function questionText(item: RawQuestion): string {
+  const text = item.question.trim();
+  if (!item.assertion || !item.reason) return text;
+  return `${text}\nالمقولة (الحكم): ${item.assertion}\nالعلة (التعليل): ${item.reason}`;
+}
+
+/** Position in the file's own list of a question read from it; -1 for one added in the dashboard. */
+export function rawIndexOf(questionId: string): number {
+  return Number(/^sq_[a-z0-9]+_(\d+)_/.exec(questionId)?.[1] ?? -1);
+}
+
+function toQuestion(item: unknown, qIdx: number): ExamQuestion | null {
+  if (!isRawQuestion(item)) return null;
 
   const choices = item.options.map((option, cIdx) => ({
     id: makeId(`sc${qIdx}`, cIdx),
@@ -37,18 +58,13 @@ function toQuestion(raw: unknown, qIdx: number): ExamQuestion | null {
     .map((answer) => (typeof answer === 'number' ? choices[answer]?.id : undefined))
     .filter((id): id is string => Boolean(id));
 
-  let text = item.question.trim();
-  if (item.assertion && item.reason) {
-    text += `\nالمقولة (الحكم): ${item.assertion}\nالعلة (التعليل): ${item.reason}`;
-  }
-
-  const isTf = choices.length === 2 && choices.every((c) => /^(?:صح|صواب|خطأ|غلط|true|false)$/i.test(c.text));
+  const isTf = choices.length === 2 && choices.every((c) => TRUE_FALSE_TEXT.test(c.text));
   const needsReview = choices.length < 2 || correctChoiceIds.length === 0;
 
   return {
     id: makeId('sq', qIdx),
     type: isTf ? 'true_false' : correctChoiceIds.length > 1 ? 'multiple_choice' : 'single_choice',
-    text,
+    text: questionText(item),
     choices,
     correctChoiceIds,
     needsReview,
@@ -60,20 +76,25 @@ function toQuestion(raw: unknown, qIdx: number): ExamQuestion | null {
  * Interactive exam pages keep their questions in a script (`const questions = [...]`) and
  * build the DOM when opened. The array is read as JSON; the file's code is never executed.
  */
+export function findQuestionList(source: string): { start: number; end: number; items: unknown[] } | null {
+  for (const match of source.matchAll(/\bquestions\s*[=:]\s*(?=\[)/gi)) {
+    const start = match.index + match[0].length;
+    const literal = sliceArray(source, start);
+    if (!literal) continue;
+    try {
+      const items = JSON.parse(literal) as unknown[];
+      if (items.some(isRawQuestion)) return { start, end: start + literal.length, items };
+    } catch {
+      // Not a JSON array; keep looking.
+    }
+  }
+  return null;
+}
+
 export function extractScriptQuestions(scripts: string[]): ExamQuestion[] {
   for (const script of scripts) {
-    for (const match of script.matchAll(/\bquestions\s*[=:]\s*(?=\[)/gi)) {
-      const literal = sliceArray(script, match.index + match[0].length);
-      if (!literal) continue;
-      try {
-        const questions = (JSON.parse(literal) as unknown[])
-          .map(toQuestion)
-          .filter((q): q is ExamQuestion => q !== null);
-        if (questions.length > 0) return questions;
-      } catch {
-        // Not a JSON array; keep looking.
-      }
-    }
+    const list = findQuestionList(script);
+    if (list) return list.items.map(toQuestion).filter((q): q is ExamQuestion => q !== null);
   }
   return [];
 }

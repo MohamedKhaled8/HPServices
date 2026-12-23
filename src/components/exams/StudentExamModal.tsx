@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { X, Loader2 } from 'lucide-react';
 import type { ExamSubmissionResult, StudentExamPayload } from '../../modules/exams/domain/types.ts';
 import { examsApiClient } from '../../modules/exams/infrastructure/examsApiClient.ts';
+import { ExamPageModal } from './ExamPageModal.tsx';
 import { StudentExamQuestionView } from './StudentExamQuestionView.tsx';
 import { StudentExamResultsView } from './StudentExamResultsView.tsx';
 import '../../styles/ExamsSystem.css';
@@ -71,6 +72,10 @@ export const StudentExamModal: React.FC<StudentExamModalProps> = ({ examId, onCl
     setConfirmingSubmit(false);
     setSubmissionId(makeSubmissionId());
   };
+
+  if (exam?.page && exam.pageQuestions) {
+    return <ExamPageModal title={exam.title} page={exam.page} questions={exam.pageQuestions} onClose={onClose} />;
+  }
 
   return (
     <div className="exams-modal-backdrop" role="dialog" aria-modal="true" aria-label={exam?.title || 'الاختبار'}>

@@ -1,5 +1,6 @@
 import React from 'react';
 import { X, CheckCircle2 } from 'lucide-react';
+import { ExamPageModal } from '../../exams/ExamPageModal.tsx';
 import type { ExamDocument } from '../../../modules/exams/domain/types.ts';
 
 interface ExamPreviewModalProps {
@@ -8,6 +9,10 @@ interface ExamPreviewModalProps {
 }
 
 export const ExamPreviewModal: React.FC<ExamPreviewModalProps> = ({ exam, onClose }) => {
+  if (exam.settings?.page) {
+    return <ExamPageModal title={exam.title} page={exam.settings.page} questions={exam.questions} onClose={onClose} />;
+  }
+
   return (
     <div className="exams-modal-backdrop" role="dialog" aria-modal="true" aria-label="معاينة الامتحان">
       <div className="exams-modal-panel" style={{ maxWidth: '680px' }}>

@@ -5,6 +5,7 @@ import type {
   ExamDocument,
   ExamIndexEntry,
   ExamQuestion,
+  ExamSettings,
   ExamSubmissionResult,
   PublicExamSummary,
   StudentAttemptSummary,
@@ -102,6 +103,7 @@ export const examsApiClient = {
     questions: ExamQuestion[];
     parseWarnings: string[];
     isPublished?: boolean;
+    settings?: ExamSettings;
   }): Promise<ExamDocument> {
     const headers = await getAuthHeaders(true);
     const data = await requestJson<{ exam: ExamDocument }>('/api/exams?action=createExam', {

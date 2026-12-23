@@ -17,6 +17,8 @@ export interface ExamQuestion {
 
 export interface ExamSettings {
   randomizeOrder?: boolean;
+  /** The uploaded HTML page, shown to students as it is. Such an exam records no attempts. */
+  page?: string;
   [key: string]: unknown;
 }
 
@@ -234,5 +236,7 @@ export function stripAnswerKeyForStudent(exam: ExamDocument) {
       text: q.text,
       choices: q.choices.map((c) => ({ id: c.id, text: c.text })),
     })),
+    // The original page corrects itself in the browser, so it needs the answers.
+    ...(exam.settings?.page ? { page: exam.settings.page, pageQuestions: exam.questions } : {}),
   };
 }

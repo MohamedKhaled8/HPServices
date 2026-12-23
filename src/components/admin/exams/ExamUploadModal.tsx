@@ -62,6 +62,7 @@ export const ExamUploadModal: React.FC<ExamUploadModalProps> = ({
           title: title.trim() || file.name, folderCode, examFolderId,
           sourceFileName: file.name, sourceFileType: file.type || file.name.split('.').pop() || '',
           originalFileId, questions: parsed.questions, parseWarnings, isPublished: false,
+          ...(parsed.page ? { settings: { page: parsed.page } } : {}),
         });
       }
       if (items.length === 1 && lastDoc) onCreatedSingle(lastDoc);
@@ -107,6 +108,7 @@ export const ExamUploadModal: React.FC<ExamUploadModalProps> = ({
               <CheckCircle2 size={14} color="#10b981" />
               <span><strong>{item.file.name}:</strong> {item.parsed.questions.length} سؤال مستخرج</span>
             </div>
+            {item.parsed.page && <div style={{ color: '#047857' }}>هيظهر للطالب بنفس شكل الملف، ومن غير تسجيل درجات.</div>}
             {item.parsed.limitationError && (
               <div style={{ color: '#b45309', display: 'flex', gap: '6px' }}>
                 <AlertTriangle size={15} /> <span>{item.parsed.limitationError}</span>

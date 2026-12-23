@@ -217,7 +217,13 @@ export async function listExistingFolderCodesFromSupabase(): Promise<string[]> {
 export async function listAdminExamsFromSupabase(): Promise<ExamIndexEntry[]> {
   const sb = getSupabaseAdminClient();
   const [examsRes, qRes] = await Promise.all([
-    sb.from('exams').select('*').order('updated_at', { ascending: false }),
+    // Without `settings`: it can hold a whole uploaded page.
+    sb
+      .from('exams')
+      .select(
+        'id, folder_code, exam_folder_id, title, source_file_name, source_file_type, original_file_id, is_published, linked_folder_id, linked_folder_name, created_at, updated_at'
+      )
+      .order('updated_at', { ascending: false }),
     sb.from('exam_questions').select('exam_id, needs_review'),
   ]);
 

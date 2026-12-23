@@ -17,6 +17,8 @@ export interface ExamQuestion {
 
 export interface ExamSettings {
   randomizeOrder?: boolean;
+  /** The uploaded HTML page, shown to students as it is. Such an exam records no attempts. */
+  page?: string;
   [key: string]: unknown;
 }
 
@@ -63,6 +65,7 @@ export interface ExamParseResult {
   warnings: string[];
   ambiguousPreviewRows?: string[][];
   limitationError?: string;
+  page?: string;
 }
 
 export interface PublicExamSummary {
@@ -86,6 +89,9 @@ export interface StudentExamPayload {
   linkedFolderId?: string | null;
   linkedFolderName?: string | null;
   questions: StudentExamQuestion[];
+  /** Exams shown as their original page correct themselves there, so they come with the answers. */
+  page?: string;
+  pageQuestions?: ExamQuestion[];
 }
 
 export interface ExamQuestionGrade {

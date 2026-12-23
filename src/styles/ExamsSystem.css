@@ -80,6 +80,57 @@
   animation: examsScaleUp 0.22s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+.exams-page-panel {
+  background: #ffffff;
+  border-radius: 14px;
+  width: 100%;
+  max-width: 1080px;
+  height: 100%;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 24px 48px rgba(15, 23, 42, 0.24);
+}
+
+.exams-page-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 4px 14px;
+  border-bottom: 1px solid #e2e8f0;
+  direction: rtl;
+}
+
+.exams-page-bar strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.exams-page-bar button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.exams-page-frame {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  border: 0;
+}
+
+@media print {
+  .exams-page-panel { display: none !important; }
+}
+
 .exams-dropdown-wrap {
   position: relative;
   display: inline-flex;

@@ -103,22 +103,20 @@ function persistFoldersMap() {
 }
 
 /**
- * Loads every folder's published exams in ONE request and caches them for the whole
- * tab. Falls back silently so callers can still fetch a single folder on demand.
+ * Loads every folder's published exams in ONE request. What this tab already knows is shown
+ * at once, and is always checked again, so an exam published a moment ago appears by itself.
+ * Falls back silently so callers can still fetch a single folder on demand.
  */
-export function primeFolderExams(options?: { force?: boolean }): Promise<void> {
-  const force = options?.force === true;
-  if (!force && primed) return Promise.resolve();
+export function primeFolderExams(): Promise<void> {
   if (primePromise) return primePromise;
 
-  if (!force) {
+  if (!primed) {
     const stored = parseStoredFolderExams(safeSessionStorage()?.getItem(STORAGE_KEY) ?? null);
     if (stored) {
       applyFoldersMap(stored.folders);
       primed = true;
       primedAt = stored.savedAt;
       notify();
-      return Promise.resolve();
     }
   }
 
