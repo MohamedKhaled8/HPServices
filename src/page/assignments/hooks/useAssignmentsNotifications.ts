@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { withoutLimitWords } from '../../../utils/limitWords';
 
 export const useAssignmentsNotifications = () => {
   const [assignmentsMessage, setAssignmentsMessage] = useState<string | null>(null);
@@ -8,7 +9,7 @@ export const useAssignmentsNotifications = () => {
 
   // Helper function to show snackbar
   const showSnackbarNotification = (message: string, type: 'success' | 'error' = 'success') => {
-    setSnackbarMessage(message);
+    setSnackbarMessage(withoutLimitWords(message));
     setSnackbarType(type);
     setShowSnackbar(true);
 

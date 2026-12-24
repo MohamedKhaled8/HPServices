@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { cleanAccountValue, ownAccountProblems } from '../domain/ownAccount';
 import './NewAccountDialog.css';
+import { withoutLimitWords } from '../../../utils/limitWords';
 
 interface NewAccountDialogProps {
   studentName: string;
@@ -46,7 +47,7 @@ const NewAccountDialog: React.FC<NewAccountDialogProps> = ({ studentName, onRun,
       setAppointments(outcome.appointments);
       setStage(outcome.result === 'ready' ? 'done' : outcome.result === 'needsCode' ? 'code' : 'resetSent');
     } catch (error) {
-      setProblem(error instanceof Error ? error.message : 'حصل خطأ. جرّب تاني.');
+      setProblem(withoutLimitWords(error instanceof Error ? error.message : 'حصل خطأ. جرّب تاني.'));
     } finally {
       setProgress('');
     }

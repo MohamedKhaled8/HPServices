@@ -3,6 +3,7 @@ import { db } from '../../../config/firebase';
 import { getCurrentUser, TrackKey, AssignmentFolderMeta, AssignmentFileMeta } from '../../../services/firebaseService';
 import { uploadToCloudStorage } from '../../../services/cloudStorageService';
 import { getGoogleDriveAccessToken } from '../../../services/googleDriveService';
+import { TRY_AGAIN_MESSAGE } from '../../../utils/limitWords';
 import { stripUndefined } from './folderUtils';
 import { QueuedUploadJob } from '../types/backgroundUpload.types';
 
@@ -226,7 +227,7 @@ export const executeSingleUploadJob = async (
     );
   } catch (err: unknown) {
     if (isQuotaError(err)) {
-      throw new Error('انتهت الحصة اليومية لـ Firebase (Quota exceeded) — تعذّر حفظ بيانات الملفات');
+      throw Object.assign(new Error(TRY_AGAIN_MESSAGE), { code: 'resource-exhausted' });
     }
     throw err;
   }

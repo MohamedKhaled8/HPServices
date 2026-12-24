@@ -3,6 +3,7 @@ import { useSearchParams, useNavigate } from 'react-router-dom';
 import { verifyResetCode, completePasswordReset } from '../services/firebaseService';
 import { CheckCircle, AlertCircle, Lock, ArrowRight } from 'lucide-react';
 import '../styles/DashboardPage.css'; // Reuse existing styles
+import { withoutLimitWords } from '../utils/limitWords';
 
 const ResetPasswordPage: React.FC = () => {
     const [searchParams] = useSearchParams();
@@ -65,7 +66,7 @@ const ResetPasswordPage: React.FC = () => {
                 navigate('/'); // Redirect to login
             }, 3000);
         } catch (err: any) {
-            setError(err.message);
+            setError(withoutLimitWords(err.message));
         } finally {
             setIsSaving(false);
         }

@@ -1,5 +1,6 @@
 import React from 'react';
 import { ArrowRight, CheckCircle, AlertCircle } from 'lucide-react';
+import { withoutLimitWords } from '../../../../utils/limitWords';
 
 interface AssignmentsHeaderProps {
   handleBack: () => void;
@@ -33,7 +34,7 @@ export const AssignmentsHeader: React.FC<AssignmentsHeaderProps> = ({
           ) : (
             <AlertCircle size={18} />
           )}
-          <span>{assignmentsMessage}</span>
+          <span>{withoutLimitWords(assignmentsMessage)}</span>
         </div>
       )}
     </>

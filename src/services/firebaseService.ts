@@ -1043,10 +1043,13 @@ export const changeOtherUserPasswordHelper = async (uid: string, newPassword: st
   try {
     // 1. You should set up a Vercel Serverless Function or just call this endpoint.
     // Replace with your Vercel deployment domain or use relative path since we are on Vercel
+    // Nobody is signed in yet when the sign-in page calls this; the server then checks the student's own entry.
+    const token = await auth.currentUser?.getIdToken();
     const response = await fetch('/api/updateUserPassword', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
       body: JSON.stringify({
         uid: uid,

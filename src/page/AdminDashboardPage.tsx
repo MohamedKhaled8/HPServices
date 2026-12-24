@@ -11,6 +11,7 @@ import '../styles/SpreadsheetGrid.css';
 import '../styles/AdminDashboardPage.css';
 import '../styles/AdminExpandableRows.css';
 import '../styles/AdminNewsEditor.css';
+import { withoutLimitWords } from '../utils/limitWords';
 
 interface AdminDashboardPageProps {
   onLogout: () => void;
@@ -39,7 +40,7 @@ const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
     <div className="admin-dashboard-page" data-lenis-prevent>
       {dashboard.toastState && (
         <CustomToast
-          message={dashboard.toastState.message}
+          message={withoutLimitWords(dashboard.toastState.message)}
           type={dashboard.toastState.type}
           onClose={() => dashboard.setToastState(null)}
           autoClose={true}

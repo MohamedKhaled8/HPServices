@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react';
 import { UploadSnackbar } from '../../../components/common/UploadSnackbar';
 import { UploadBatchRequest, QueuedUploadJob, InterruptedBatchMetadata } from '../types/backgroundUpload.types';
+import { withoutLimitWords } from '../../../utils/limitWords';
 import { executeSingleUploadJob } from '../utils/jobUploadExecutor';
 import { AssignmentFolderMeta, AssignmentFileMeta } from '../../../services/firebaseService';
 
@@ -134,14 +135,14 @@ export const BackgroundUploadProvider: React.FC<{ children: React.ReactNode }> =
           updateStorageManifest();
           notifyListeners(job, createdFolder, savedFiles);
         } catch (err: unknown) {
-          const errMsg = err instanceof Error ? err.message : 'فشل رفع المجلد والملفات';
+          const errMsg = withoutLimitWords(err instanceof Error ? err.message : 'فشل رفع المجلد والملفات');
           setLastError(errMsg);
           setStatusLabel(`⚠️ ${errMsg}`);
           notifyListeners(job, null, [], errMsg);
           queueRef.current.shift();
           completedFoldersCountRef.current++;
           updateStorageManifest();
-          if (errMsg.includes('Quota exceeded') || errMsg.includes('resource-exhausted')) {
+          if ((err as { code?: string } | null)?.code === 'resource-exhausted') {
             queueRef.current = [];
             break;
           }

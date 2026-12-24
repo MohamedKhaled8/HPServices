@@ -34,6 +34,7 @@ import {
 import { defaultFinalReviewVideosRepository } from '../../../modules/finalReviewVideos/infrastructure/finalReviewVideosRepository';
 import { defaultGoogleDriveVideoStorage } from '../../../modules/finalReviewVideos/infrastructure/googleDriveVideosStorage';
 import '../../../styles/FinalReviewVideos.css';
+import { withoutLimitWords } from '../../../utils/limitWords';
 
 const ProtectedVideoPlayer = React.lazy(() => import('../../videos/ProtectedVideoPlayer'));
 
@@ -439,7 +440,7 @@ const FinalReviewVideosTab: React.FC<FinalReviewVideosTabProps> = ({ showAlert }
             )}
             {state.errorMessage && (
               <div style={{ color: '#b91c1c', fontSize: '0.85rem', marginTop: '4px' }}>
-                {state.errorMessage}
+                {withoutLimitWords(state.errorMessage)}
               </div>
             )}
             {state.status === 'success' && (
@@ -664,7 +665,7 @@ const FinalReviewVideosTab: React.FC<FinalReviewVideosTabProps> = ({ showAlert }
           </div>
         ) : loadError ? (
           <p role="alert" style={{ margin: 0, color: '#b91c1c', fontSize: '0.9rem' }}>
-            {loadError}
+            {withoutLimitWords(loadError)}
           </p>
         ) : visibleVideos.length === 0 ? (
           <p style={{ margin: 0, color: '#64748b', fontSize: '0.9rem' }}>

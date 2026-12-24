@@ -2,6 +2,7 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { getApp } from 'firebase-admin/app';
 import { FieldPath, FieldValue, Timestamp, getFirestore, type CollectionReference, type Firestore, type WriteBatch } from 'firebase-admin/firestore';
+import { tellOwner } from './_ownerMail.js';
 import { initTelemetryFirebaseAdmin } from './telemetry/_shared.js';
 
 export type SiteMode = 'off' | 'firebase' | 'supabase';
@@ -61,12 +62,18 @@ export async function trip(sb: SupabaseClient): Promise<SiteMode> {
   const mode = await siteMode(sb);
   if (mode !== 'firebase') return mode;
   if (!(await call<boolean>(sb, 'site_claim_check', { p_seconds: 15 }))) {
-    // Another page's check is running; wait for its result.
-    await pause(2500);
-    return siteMode(sb);
+    // Another page's check is running; wait for its result (the check itself takes up to 8 seconds).
+    for (let i = 0; i < 4; i++) {
+      await pause(2500);
+      const now = await siteMode(sb);
+      if (now !== 'firebase') return now;
+    }
+    return 'firebase';
   }
   if (!(await isLimitUsedUp())) return 'firebase';
-  return call<SiteMode>(sb, 'site_switch', { p_mode: 'supabase', p_reason: 'daily limit used up' });
+  const now = await call<SiteMode>(sb, 'site_switch', { p_mode: 'supabase', p_reason: 'daily limit used up' });
+  if (now === 'supabase') await tellOwner('onCopy');
+  return now;
 }
 
 /** A stored value as Firestore's admin library takes it. "Now" is the moment the change was made. */
@@ -156,7 +163,10 @@ export async function returnToFirestore(sb: SupabaseClient, deadline: number): P
   // Changes can arrive while the last ones are being written; site_switch refuses until none is left.
   while (await replay(sb, db, deadline)) {
     const now = await call<SiteMode>(sb, 'site_switch', { p_mode: 'firebase', p_reason: 'limit reset' });
-    if (now === 'firebase') return now;
+    if (now === 'firebase') {
+      await tellOwner('back');
+      return now;
+    }
   }
   return 'supabase';
 }

@@ -1,4 +1,5 @@
 import { auth } from '../../../../config/firebase';
+import { withoutLimitWords } from '../../../../utils/limitWords';
 
 export class TelemetryApiClient {
   private static getEndpoints(path: string): string[] {
@@ -79,7 +80,7 @@ export class TelemetryApiClient {
         const data = (await res.json()) as TResponse & { error?: string };
         if (!res.ok) {
           receivedJsonApiError = true;
-          throw new Error(data.error || `HTTP ${res.status}`);
+          throw new Error(withoutLimitWords(data.error || `HTTP ${res.status}`));
         }
         return data;
       } catch (err: unknown) {

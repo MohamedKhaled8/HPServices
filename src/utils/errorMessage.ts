@@ -1,3 +1,5 @@
+import { withoutLimitWords } from './limitWords.ts';
+
 export const DEFAULT_ERROR_MESSAGE = 'حدث خطأ غير متوقع، يرجى المحاولة مرة أخرى.';
 
 /**
@@ -11,7 +13,7 @@ export function toErrorMessage(
 ): string {
   if (typeof err === 'string') {
     const trimmed = err.trim();
-    return trimmed.length > 0 ? trimmed : fallback;
+    return trimmed.length > 0 ? withoutLimitWords(trimmed) : fallback;
   }
 
   if (err && typeof err === 'object') {
@@ -19,12 +21,12 @@ export function toErrorMessage(
 
     if (typeof record.message === 'string') {
       const trimmed = record.message.trim();
-      if (trimmed.length > 0) return trimmed;
+      if (trimmed.length > 0) return withoutLimitWords(trimmed);
     }
 
     if (typeof record.reason === 'string') {
       const trimmed = record.reason.trim();
-      if (trimmed.length > 0) return trimmed;
+      if (trimmed.length > 0) return withoutLimitWords(trimmed);
     }
 
     if ('error' in record && record.error !== undefined && record.error !== err) {

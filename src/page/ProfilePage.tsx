@@ -14,6 +14,7 @@ import { normalizeTrackName } from '../utils/trackUtils';
 import { ArrowRight, AlertCircle, CheckCircle } from 'lucide-react';
 import { StudentAttemptsList } from '../components/exams/StudentMyAttemptsModal';
 import '../styles/ProfilePage.css';
+import { withoutLimitWords } from '../utils/limitWords';
 
 interface ProfilePageProps {
   onBack: () => void;
@@ -155,7 +156,7 @@ const ProfilePage: React.FC<ProfilePageProps> = ({ onBack }) => {
         setIsEditing(false);
       }, 1500);
     } catch (error: any) {
-      setMessage({ type: 'error', text: error.message || 'حدث خطأ أثناء التحديث' });
+      setMessage({ type: 'error', text: withoutLimitWords(error.message || 'حدث خطأ أثناء التحديث') });
     } finally {
       setIsSubmitting(false);
     }

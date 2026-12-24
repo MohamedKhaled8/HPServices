@@ -1,5 +1,6 @@
 import React from 'react';
 import { X, CheckCircle, XCircle, Bell } from 'lucide-react';
+import { withoutLimitWords } from '../../../utils/limitWords';
 
 export interface AdminAlertConfig {
   isOpen: boolean;
@@ -125,7 +126,7 @@ export const AdminAlertModal: React.FC<AdminAlertModalProps> = ({ config, onClos
               whiteSpace: 'pre-wrap'
             }}
           >
-            {config.message}
+            {withoutLimitWords(config.message)}
           </p>
         </div>
 

@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import '../styles/LoginPage.css';
+import { withoutLimitWords } from '../utils/limitWords';
 
 interface LoginPageProps {
   onLoginSuccess: () => void;
@@ -171,7 +172,7 @@ const LoginPage: React.FC<LoginPageProps> = ({
       await sendResetPasswordEmail(targetEmail);
       setResetEmailSent(true);
     } catch (err: any) {
-      alert(err.message || 'فشل إرسال رابط التعيين');
+      alert(withoutLimitWords(err.message || 'فشل إرسال رابط التعيين'));
     } finally {
       setResetEmailLoading(false);
     }
@@ -355,7 +356,7 @@ const LoginPage: React.FC<LoginPageProps> = ({
           {error && (
             <div className="wyf-error-pill" role="alert">
               <AlertCircle size={16} />
-              <span>{error}</span>
+              <span>{withoutLimitWords(error)}</span>
             </div>
           )}
 

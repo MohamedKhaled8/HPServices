@@ -10,6 +10,7 @@ import type {
   StudentAttemptSummary,
   StudentExamPayload,
 } from '../domain/types.ts';
+import { withoutLimitWords } from '../../../utils/limitWords';
 
 async function getAuthHeaders(withAuth = true): Promise<Record<string, string>> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
@@ -33,7 +34,7 @@ async function requestJson<T>(url: string, init: RequestInit): Promise<T> {
     const fallback = rawText.trim()
       ? `HTTP ${res.status}: ${rawText.slice(0, 180)}`
       : `تعذر الاتصال بخادم الامتحانات (HTTP ${res.status})`;
-    const err = new Error(data?.error || fallback) as Error & { status?: number };
+    const err = new Error(withoutLimitWords(data?.error || fallback)) as Error & { status?: number };
     err.status = res.status;
     throw err;
   }

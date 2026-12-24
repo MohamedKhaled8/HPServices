@@ -7,6 +7,7 @@
  */
 import type * as Firestore from '@firebase/firestore';
 import { decode, encode, writeMarks, type Json, type ReadQuery, type ReadResult, type WriteOp } from './codec.ts';
+import { TRY_AGAIN_MESSAGE } from '../../utils/limitWords.ts';
 import { errorCode, isNoAnswerError, isQuotaError, type SiteDatabase } from './siteDatabase.ts';
 
 type Native = typeof Firestore;
@@ -27,6 +28,12 @@ const WHOLE_LIST_MS = 20_000;
 /** The daily check brings older changes into the copy; the last day's are asked from Firestore. */
 const RECENT_MS = 26 * 60 * 60_000;
 const TIME_MARKS = ['updatedAt', 'createdAt', 'uploadedAt'];
+
+/** Pages show this error's text as it is, so it must not mention the limit. The code still tells the site's own code. */
+const forPage = (err: unknown): unknown => {
+  if (isQuotaError(err)) Object.assign(err as object, { message: TRY_AGAIN_MESSAGE, code: 'resource-exhausted' });
+  return err;
+};
 
 export function createGate(native: Native, site: SiteDatabase, env: { visible: () => boolean; wait: (ms: number) => Promise<void> }) {
   // ── remembering what each query asks for, because Firestore's own objects do not tell ──
@@ -115,7 +122,7 @@ export function createGate(native: Native, site: SiteDatabase, env: { visible: (
         },
         async (err) => {
           if (isQuotaError(err) || isNoAnswerError(err)) await site.suspect(err);
-          done(() => reject(err));
+          done(() => reject(forPage(err)));
         }
       );
     });
@@ -237,7 +244,7 @@ export function createGate(native: Native, site: SiteDatabase, env: { visible: (
       let open = true;
       const unsubscribe = native.onSnapshot(target as DocRef, options, next, async (err) => {
         if (isQuotaError(err) || isNoAnswerError(err)) await site.suspect(err);
-        if (open) error(err);
+        if (open) error(forPage(err));
       });
       // A second look at the same data (no extra cost) that tells when the server itself has answered.
       let answered = false;
@@ -341,7 +348,7 @@ export function createGate(native: Native, site: SiteDatabase, env: { visible: (
       if (!isQuotaError(err)) throw err;
       await site.suspect(err);
       if (site.onCopy && (await saveOnCopy(writes))) return;
-      throw err;
+      throw forPage(err);
     }
     mirror(writes);
   }
@@ -417,9 +424,9 @@ export function createGate(native: Native, site: SiteDatabase, env: { visible: (
     } catch (err) {
       if (!isQuotaError(err)) throw err;
       await site.suspect(err);
-      if (!site.onCopy) throw err;
+      if (!site.onCopy) throw forPage(err);
       const { result, saved } = await onCopy();
-      if (!saved) throw err;
+      if (!saved) throw forPage(err);
       return result;
     }
   }

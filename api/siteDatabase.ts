@@ -1,4 +1,5 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
+import { tellOwner } from './_ownerMail.js';
 import { daily, finishFirstCopy, returnToFirestore, siteCopy, trip } from './_siteDatabase.js';
 
 export const config = { maxDuration: 60 };
@@ -19,6 +20,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(400).json({ error: 'Unknown action' });
   } catch (err) {
     console.error('[api/siteDatabase]', action, err);
+    if (action === 'trip' || action === 'compare') await tellOwner('problem');
     return res.status(503).json({ error: 'Not available now' });
   }
 }
