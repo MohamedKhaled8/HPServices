@@ -111,6 +111,31 @@ async function getDriveFileMeta(
   return { size, mimeType };
 }
 
+const sendable = new Map<string, { ok: boolean; until: number }>();
+
+/**
+ * Whether Google Drive lets the site send this file. The owner of a file on another account can turn
+ * downloading off, and then every play fails with 403. Any doubt counts as no.
+ */
+export async function canSiteSendFile(driveFileId: string): Promise<boolean> {
+  const known = sendable.get(driveFileId);
+  if (known && Date.now() < known.until) return known.ok;
+  try {
+    const res = await fetch(
+      `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(driveFileId)}?fields=capabilities/canDownload`,
+      { headers: { Authorization: `Bearer ${await getServerDriveAccessToken()}` }, signal: AbortSignal.timeout(4000) }
+    );
+    if (!res.ok) return false;
+    const { capabilities } = (await res.json()) as { capabilities?: { canDownload?: boolean } };
+    const ok = capabilities?.canDownload === true;
+    sendable.set(driveFileId, { ok, until: Date.now() + 5 * 60 * 1000 });
+    return ok;
+  } catch (err) {
+    console.warn('[finalReviewVideoStream] file not checked:', err instanceof Error ? err.message : String(err));
+    return false;
+  }
+}
+
 /** For the second server only: where this ticket's file is, encrypted so nobody else can read it. */
 async function sendSourceToRelay(req: VercelRequest, res: VercelResponse) {
   res.setHeader('Cache-Control', 'no-store');

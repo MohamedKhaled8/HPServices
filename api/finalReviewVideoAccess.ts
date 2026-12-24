@@ -5,6 +5,7 @@ import { copyReader, siteCopy, siteMode, siteReader, type SiteReader } from './_
 import { isEnough, planRepair, type Entitlement, type SavedEntitlement } from './_videoApproval.js';
 import { changeVideoLibrary, readVideoLibrary } from './_videoLibrary.js';
 import { videoStreamUrl } from './_videoTraffic.js';
+import { canSiteSendFile } from './finalReviewVideoStream.js';
 import { adminView, isLibraryChange, studentView } from './_videoLibraryTypes.js';
 import {
   applySecurityHeaders,
@@ -205,6 +206,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     const staticDriveFileId = STATIC_PUBLIC_DRIVE_SOURCES[videoId];
     if (staticDriveFileId) {
+      // The player then opens Google's own viewer at once. Waiting for the video itself to fail is not
+      // enough: some phone browsers show their own error and never tell the page.
+      if (!(await canSiteSendFile(staticDriveFileId))) {
+        return res.status(200).json({ authorized: false, reason: 'تعذر تشغيل الفيديو الآن، جرّب مرة أخرى بعد لحظات.' });
+      }
       const exp = Date.now() + STREAM_TOKEN_TTL_MS;
       const streamToken = signFinalReviewStreamToken({
         uid: 'public',
