@@ -79,6 +79,8 @@ export * from '@firebase/firestore';
 export const getDoc = gate.getDoc as typeof native.getDoc;
 export const getDocs = gate.getDocs as unknown as typeof native.getDocs;
 export const getCountFromServer = gate.getCountFromServer as unknown as typeof native.getCountFromServer;
+/** Not part of Firestore: a whole collection for almost no reads. Import it from this file. */
+export const getWholeList = gate.getWholeList;
 export const onSnapshot = gate.onSnapshot as unknown as typeof native.onSnapshot;
 export const setDoc = gate.setDoc as unknown as typeof native.setDoc;
 export const updateDoc = gate.updateDoc as unknown as typeof native.updateDoc;

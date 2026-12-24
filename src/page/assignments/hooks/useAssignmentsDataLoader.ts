@@ -7,6 +7,7 @@ import {
   TrackKey,
   AssignmentFolderMeta,
 } from '../../../services/firebaseService';
+import { getWholeList } from '../../../modules/databaseFallback/firestore';
 import { mergeFoldersByPath } from '../utils/folderUtils';
 import {
   readCachedTrackFolders,
@@ -32,12 +33,12 @@ export const useAssignmentsDataLoader = ({
     const loadAllTracks = async () => {
       try {
         const [f1, f2, f3, d1, d2, d3] = await Promise.all([
-          getAssignmentFilesForTrack('track1'),
-          getAssignmentFilesForTrack('track2'),
-          getAssignmentFilesForTrack('track3'),
-          getAssignmentFoldersForTrack('track1'),
-          getAssignmentFoldersForTrack('track2'),
-          getAssignmentFoldersForTrack('track3'),
+          getAssignmentFilesForTrack('track1', getWholeList),
+          getAssignmentFilesForTrack('track2', getWholeList),
+          getAssignmentFilesForTrack('track3', getWholeList),
+          getAssignmentFoldersForTrack('track1', getWholeList),
+          getAssignmentFoldersForTrack('track2', getWholeList),
+          getAssignmentFoldersForTrack('track3', getWholeList),
         ]);
         setTrackFiles({ track1: f1, track2: f2, track3: f3 });
         const cached = readCachedTrackFolders();
@@ -58,7 +59,7 @@ export const useAssignmentsDataLoader = ({
   useEffect(() => {
     const load130Files = async () => {
       try {
-        const [files, folders] = await Promise.all([get130UnifiedFiles(), get130UnifiedFolders()]);
+        const [files, folders] = await Promise.all([get130UnifiedFiles(getWholeList), get130UnifiedFolders(getWholeList)]);
         setUnified130Files(files);
         const cached = readCachedUnified130Folders();
         const merged = mergeFoldersByPath(folders, cached);

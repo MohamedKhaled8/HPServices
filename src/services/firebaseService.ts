@@ -49,7 +49,7 @@ import {
   type DigitalTransformationSettingsPatch
 } from '../modules/digitalTransformation/domain/configChanges';
 import { StudentData, ServiceRequest, ServiceRequestWorkflowStatus, UploadedFile, BookServiceConfig, FeesServiceConfig, AssignmentsServiceConfig, CertificatesServiceConfig, DigitalTransformationConfig, FinalReviewConfig, GraduationProjectConfig, AssignedFile, ServiceSettings, StatementEnrollmentConfig, DistributionReport } from '../types';
-import type { Query, QueryDocumentSnapshot, DocumentData, WriteBatch } from 'firebase/firestore';
+import type { CollectionReference, Query, QuerySnapshot, QueryDocumentSnapshot, DocumentData, WriteBatch } from 'firebase/firestore';
 import { logger } from '../utils/logger';
 import { checkRateLimit } from '../utils/security';
 import { triggerWhatsAppNotification } from '../utils/whatsapp';
@@ -1397,10 +1397,13 @@ export const uploadAssignmentFilesForTrack = async (
   }
 };
 
-export const getAssignmentFilesForTrack = async (track: TrackKey): Promise<AssignmentFileMeta[]> => {
+/** How an assignments list is read; the dashboard page passes one that costs almost no reads. */
+type ListReader = (list: CollectionReference) => Promise<Pick<QuerySnapshot, 'docs'>>;
+
+export const getAssignmentFilesForTrack = async (track: TrackKey, readList: ListReader = getDocs): Promise<AssignmentFileMeta[]> => {
   try {
     const filesCollection = collection(db, 'assignments', track, 'files');
-    const snapshot = await getDocs(filesCollection);
+    const snapshot = await readList(filesCollection);
 
     return snapshot.docs.map((d) => {
       const data = d.data() as any;
@@ -2046,10 +2049,10 @@ export const upload130UnifiedFile = async (
   }
 };
 
-export const get130UnifiedFiles = async (): Promise<AssignmentFileMeta[]> => {
+export const get130UnifiedFiles = async (readList: ListReader = getDocs): Promise<AssignmentFileMeta[]> => {
   try {
     const filesCollection = collection(db, 'assignments', 'unified130', 'files');
-    const snapshot = await getDocs(filesCollection);
+    const snapshot = await readList(filesCollection);
 
     return snapshot.docs.map((d) => {
       const data = d.data() as any;
@@ -2102,8 +2105,8 @@ export const createAssignmentFolderForTrack = async (
   return folder;
 };
 
-export const getAssignmentFoldersForTrack = async (track: TrackKey): Promise<AssignmentFolderMeta[]> => {
-  const snapshot = await getDocs(collection(db, 'assignments', track, 'folders'));
+export const getAssignmentFoldersForTrack = async (track: TrackKey, readList: ListReader = getDocs): Promise<AssignmentFolderMeta[]> => {
+  const snapshot = await readList(collection(db, 'assignments', track, 'folders'));
   return snapshot.docs.map((d) => {
     const data = d.data() as any;
     return {
@@ -2261,8 +2264,8 @@ export const create130UnifiedFolder = async (
   return folder;
 };
 
-export const get130UnifiedFolders = async (): Promise<AssignmentFolderMeta[]> => {
-  const snapshot = await getDocs(collection(db, 'assignments', 'unified130', 'folders'));
+export const get130UnifiedFolders = async (readList: ListReader = getDocs): Promise<AssignmentFolderMeta[]> => {
+  const snapshot = await readList(collection(db, 'assignments', 'unified130', 'folders'));
   return snapshot.docs.map((d) => {
     const data = d.data() as any;
     return {

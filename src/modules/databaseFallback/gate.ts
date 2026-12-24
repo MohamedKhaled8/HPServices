@@ -21,6 +21,13 @@ const SLOW_READ_MS = 4000;
 const SAVE_TIMEOUT_MS = 30_000;
 const POLL_MS = 10_000;
 
+const SMALL_LIST = 20;
+const COPY_PAGE = 1000;
+const WHOLE_LIST_MS = 20_000;
+/** The daily check brings older changes into the copy; the last day's are asked from Firestore. */
+const RECENT_MS = 26 * 60 * 60_000;
+const TIME_MARKS = ['updatedAt', 'createdAt', 'uploadedAt'];
+
 export function createGate(native: Native, site: SiteDatabase, env: { visible: () => boolean; wait: (ms: number) => Promise<void> }) {
   // ── remembering what each query asks for, because Firestore's own objects do not tell ──
   const constraints = new WeakMap<object, (q: ReadQuery) => void>();
@@ -130,6 +137,51 @@ export function createGate(native: Native, site: SiteDatabase, env: { visible: (
       },
       () => false
     );
+
+  // ── whole lists, without using up the daily limit ──
+
+  type WholeList = Pick<Firestore.QuerySnapshot, 'docs' | 'size' | 'empty'>;
+
+  async function copiedList(coll: Firestore.CollectionReference): Promise<Firestore.QueryDocumentSnapshot[]> {
+    const docs: Firestore.QueryDocumentSnapshot[] = [];
+    for (;;) {
+      const last = docs[docs.length - 1];
+      const ask: ReadQuery = { parent: coll.path, order: [['__name__', 'asc']], limit: COPY_PAGE, ...(last ? { after: { id: last.id } } : {}) };
+      const page = querySnapshot(coll, (await site.read([ask]))[0]).docs;
+      docs.push(...page);
+      if (page.length < COPY_PAGE) return docs;
+    }
+  }
+
+  /** The list as Firestore has it now, or null when the copy cannot give exactly that. */
+  async function listFromCopy(coll: Firestore.CollectionReference): Promise<WholeList | null> {
+    if (site.onCopy) {
+      const docs = await copiedList(coll);
+      return { docs, size: docs.length, empty: docs.length === 0 };
+    }
+    if (!(await site.copyReady())) return null;
+    const count = (await getCountFromServer(coll)).data().count;
+    if (count <= SMALL_LIST) return null;
+    const since = native.Timestamp.fromMillis(Date.now() - RECENT_MS);
+    const [copied, ...recent] = await Promise.all([
+      copiedList(coll),
+      ...TIME_MARKS.map(async (field) => (await getDocs(query(coll, where(field, '>', since)))).docs),
+    ]);
+    const byId = new Map([...copied, ...recent.flat()].map((d) => [d.id, d]));
+    if (byId.size !== count) return null;
+    const docs = [...byId.values()].sort((a, b) => (a.id < b.id ? -1 : 1));
+    return { docs, size: docs.length, empty: false };
+  }
+
+  /**
+   * Every entry of a collection. The copy gives the entries; Firestore only counts them and gives the last
+   * day's changes. When the two do not add up, or the copy does not answer, the list is read from Firestore.
+   * The copy never holds the "password" field: read `students` with getDocs where it is needed.
+   */
+  async function getWholeList(coll: Firestore.CollectionReference): Promise<WholeList> {
+    const list = await Promise.race([listFromCopy(coll), env.wait(WHOLE_LIST_MS).then(() => null)]).catch(() => null);
+    return list ?? getDocs(coll);
+  }
 
   // ── live updates ──
 
@@ -447,7 +499,7 @@ export function createGate(native: Native, site: SiteDatabase, env: { visible: (
   };
 
   return {
-    getDoc, getDocs, getCountFromServer, onSnapshot,
+    getDoc, getDocs, getCountFromServer, getWholeList, onSnapshot,
     setDoc, updateDoc, deleteDoc, addDoc, writeBatch, runTransaction,
     where, or: group('or'), and: group('and'), orderBy, limit, startAfter, query, documentId,
     serverTimestamp: () => mark(native.serverTimestamp(), () => ({ __op: 'now' })),

@@ -85,6 +85,12 @@ export class SiteDatabase {
     return this.current === 'supabase';
   }
 
+  /** Whether the copy holds the whole site and can be read on a normal day too. */
+  async copyReady(): Promise<boolean> {
+    if (this.copy === 'unknown') await this.refresh();
+    return this.copy === 'ready';
+  }
+
   onChange(fn: (mode: SiteMode) => void): () => void {
     this.listeners.add(fn);
     return () => this.listeners.delete(fn);

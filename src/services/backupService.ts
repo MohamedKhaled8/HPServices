@@ -1,5 +1,6 @@
 import { collection, getDocs, doc, writeBatch } from 'firebase/firestore';
 import { db } from '../config/firebase';
+import { getWholeList } from '../modules/databaseFallback/firestore';
 import { SERVICES } from '../constants/services';
 import { supabase, ASSIGNMENTS_BUCKET } from '../config/supabaseClient';
 
@@ -73,7 +74,9 @@ export const generateFullDatabaseBackup = async (
     }
 
     try {
-      const snap = await getDocs(collection(db, colName));
+      // Students' passwords are only on Firestore, so their section is read there.
+      const list = collection(db, colName);
+      const snap = colName === 'students' ? await getDocs(list) : await getWholeList(list);
       if (!snap.empty) {
         const docsList = snap.docs.map((docSnap) => {
           const rawData = docSnap.data();
@@ -109,14 +112,14 @@ export const generateFullDatabaseBackup = async (
   try {
     const tracks = ['track1', 'track2', 'track3', 'unified130'];
     for (const track of tracks) {
-      const filesSnap = await getDocs(collection(db, 'assignments', track, 'files'));
+      const filesSnap = await getWholeList(collection(db, 'assignments', track, 'files'));
       if (!filesSnap.empty) {
         const key = `assignments_${track}_files`;
         collectionsData[key] = filesSnap.docs.map(d => ({ id: d.id, ...d.data() }));
         collectionsSummary.push({ name: key, count: filesSnap.docs.length });
         totalDocumentsCount += filesSnap.docs.length;
       }
-      const foldersSnap = await getDocs(collection(db, 'assignments', track, 'folders'));
+      const foldersSnap = await getWholeList(collection(db, 'assignments', track, 'folders'));
       if (!foldersSnap.empty) {
         const key = `assignments_${track}_folders`;
         collectionsData[key] = foldersSnap.docs.map(d => ({ id: d.id, ...d.data() }));
