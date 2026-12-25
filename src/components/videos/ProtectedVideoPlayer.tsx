@@ -9,6 +9,19 @@ import { getStaticPublicDriveId } from '../../modules/finalReviewVideos/domain/s
 import { toErrorMessage } from '../../utils/errorMessage';
 import '../../styles/FinalReviewVideos.css';
 
+const STREAM_FAILED = 'الفيديو مش راضي يفتح. اضغط «أعد المحاولة»، ولو فضل كده افتح الصفحة من متصفح جوجل كروم.';
+const RETRY_WAITS_MS = [500, 2000, 5000];
+
+/**
+ * Some phone browsers put their own player and download button over the video and then fail to play it.
+ * On Android this link opens the same page in Chrome.
+ */
+function chromeLink(): string | null {
+  if (!/Android/i.test(navigator.userAgent)) return null;
+  const { host, pathname, search, protocol } = window.location;
+  return `intent://${host}${pathname}${search}#Intent;scheme=${protocol.replace(':', '')};package=com.android.chrome;end`;
+}
+
 interface ProtectedVideoPlayerProps {
   videoId: string;
   title: string;
@@ -46,25 +59,38 @@ const ProtectedVideoPlayer: React.FC<ProtectedVideoPlayerProps> = ({
   const isFull = nativeFull || coverFull;
   const resumeRef = useRef<{ time: number; play: boolean; speed: number } | null>(null);
   const lastRecoveryAtRef = useRef<number>(0);
+  const recoveriesRef = useRef<number>(0);
+  const retryTimerRef = useRef<number | undefined>(undefined);
+  const [attempt, setAttempt] = useState<number>(0);
   const waitTimerRef = useRef<number | undefined>(undefined);
 
-  // A chunk failed mid-watch (expired ticket, dropped connection): get a fresh stream
-  // ticket and continue from the same second. At most once a minute, so a broken file
-  // still shows the error instead of retrying forever.
+  // A chunk failed (expired ticket, weak connection): get a fresh stream ticket and continue from
+  // the same second. A few tries close together, so a broken file still shows the error.
   const recoverStream = (): boolean => {
     const el = videoRef.current;
-    if (!el || Date.now() - lastRecoveryAtRef.current < 60_000) return false;
+    if (!el) return false;
+    if (Date.now() - lastRecoveryAtRef.current > 60_000) recoveriesRef.current = 0;
+    if (recoveriesRef.current >= RETRY_WAITS_MS.length) return false;
+    const wait = RETRY_WAITS_MS[recoveriesRef.current++];
     lastRecoveryAtRef.current = Date.now();
-    resumeRef.current = { time: el.currentTime || 0, play: !el.paused, speed: el.playbackRate };
-    requestFinalReviewVideoPlayback(videoId, undefined, true)
-      .then((res) => {
-        if (res.authorized && res.streamUrl) {
-          setStreamUrl(res.streamUrl);
-        } else {
-          setError(toErrorMessage(res.reason, 'غير مصرح لك بتشغيل هذا الفيديو.'));
-        }
-      })
-      .catch(() => setError('تعذر تحميل بث الفيديو. تأكد من صلاحية الملف أو أعد المحاولة.'));
+    // A try that failed before the video opened must not lose the second the student had reached.
+    resumeRef.current ??= { time: el.currentTime || 0, play: !el.paused, speed: el.playbackRate };
+    window.clearTimeout(retryTimerRef.current);
+    const timer = window.setTimeout(() => {
+      requestFinalReviewVideoPlayback(videoId, undefined, true)
+        .then((res) => {
+          if (retryTimerRef.current !== timer) return;
+          if (res.authorized && res.streamUrl) {
+            setStreamUrl(res.streamUrl);
+          } else {
+            setError(toErrorMessage(res.reason, 'غير مصرح لك بتشغيل هذا الفيديو.'));
+          }
+        })
+        .catch(() => {
+          if (retryTimerRef.current === timer && !recoverStream()) setError(STREAM_FAILED);
+        });
+    }, wait);
+    retryTimerRef.current = timer;
     return true;
   };
 
@@ -105,8 +131,8 @@ const ProtectedVideoPlayer: React.FC<ProtectedVideoPlayerProps> = ({
     setError(null);
     setStreamUrl(null);
     setUseDrivePreviewFallback(false);
-    resumeRef.current = null;
     lastRecoveryAtRef.current = 0;
+    recoveriesRef.current = 0;
 
     requestFinalReviewVideoPlayback(videoId, controller.signal)
       .then((res) => {
@@ -133,8 +159,12 @@ const ProtectedVideoPlayer: React.FC<ProtectedVideoPlayerProps> = ({
         setLoading(false);
       });
 
-    return () => controller.abort();
-  }, [videoId]);
+    return () => {
+      controller.abort();
+      window.clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = undefined;
+    };
+  }, [videoId, attempt]);
 
   // Subtle moving watermark to deter screen recording
   useEffect(() => {
@@ -225,6 +255,10 @@ const ProtectedVideoPlayer: React.FC<ProtectedVideoPlayerProps> = ({
       <div className="frv-player-shell" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: '#fca5a5', padding: '1rem', textAlign: 'center', gap: '8px' }}>
         <AlertCircle size={24} />
         <span style={{ fontSize: '0.85rem' }}>{toErrorMessage(error, 'تعذر تشغيل الفيديو.')}</span>
+        <div className="frv-error-actions">
+          <button type="button" onClick={() => setAttempt((n) => n + 1)}>أعد المحاولة</button>
+          {error === STREAM_FAILED && chromeLink() && <a href={chromeLink() || undefined}>افتح في كروم</a>}
+        </div>
       </div>
     );
   }
@@ -297,7 +331,7 @@ const ProtectedVideoPlayer: React.FC<ProtectedVideoPlayerProps> = ({
             if (staticPublicDriveId) {
               setUseDrivePreviewFallback(true);
             } else if (!recoverStream()) {
-              setError('تعذر تحميل بث الفيديو. تأكد من صلاحية الملف أو أعد المحاولة.');
+              setError(STREAM_FAILED);
             }
           }}
         />

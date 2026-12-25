@@ -882,3 +882,27 @@ article.frv-video-card.frv-video-card--active {
     color: #000000 !important;
   }
 }
+
+.frv-error-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.frv-error-actions button,
+.frv-error-actions a {
+  padding: 9px 16px;
+  border: 0;
+  border-radius: 8px;
+  background: #c2410c;
+  color: #fff;
+  font: inherit;
+  font-size: 0.85rem;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.frv-error-actions a {
+  background: #334155;
+}
