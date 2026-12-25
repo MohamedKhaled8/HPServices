@@ -9,15 +9,31 @@ import { getStaticPublicDriveId } from '../../modules/finalReviewVideos/domain/s
 import { toErrorMessage } from '../../utils/errorMessage';
 import '../../styles/FinalReviewVideos.css';
 
-const STREAM_FAILED = 'الفيديو مش راضي يفتح. اضغط «أعد المحاولة»، ولو فضل كده افتح الصفحة من متصفح جوجل كروم.';
+const STREAM_FAILED = 'الفيديو مش راضي يفتح دلوقتي. اتأكد من الإنترنت واضغط «أعد المحاولة».';
 const RETRY_WAITS_MS = [500, 2000, 5000];
+
+/** The browser's own name, as it reports it: "Google Chrome", "Opera"... Chrome-based browsers all look like Chrome in the user agent. */
+function browserName(): string {
+  const { brands } = (navigator as Navigator & { userAgentData?: { brands?: { brand: string }[] } }).userAgentData ?? {};
+  const own = brands?.map((b) => b.brand).find((b) => !/not.*brand|^chromium$/i.test(b));
+  if (own) return own;
+  return navigator.userAgent.match(/FBAN|FBAV|UCBrowser|PHX|MiuiBrowser|SamsungBrowser|OPR|Firefox|CriOS|; wv|Chrome|Safari/)?.[0].replace('; ', '') ?? 'other';
+}
+
+/** Shown small under the error, so one screenshot tells whether the site, the connection or the browser failed. */
+async function failureCode(streamUrl: string | null, mediaError?: number): Promise<string> {
+  const answer = streamUrl
+    ? await fetch(streamUrl, { headers: { Range: 'bytes=0-1' }, signal: AbortSignal.timeout(8000) }).then((r) => r.status, () => 'net')
+    : 'none';
+  return `${mediaError ?? 0} / ${answer} / ${browserName()}`;
+}
 
 /**
  * Some phone browsers put their own player and download button over the video and then fail to play it.
  * On Android this link opens the same page in Chrome.
  */
 function chromeLink(): string | null {
-  if (!/Android/i.test(navigator.userAgent)) return null;
+  if (!/Android/i.test(navigator.userAgent) || browserName() === 'Google Chrome') return null;
   const { host, pathname, search, protocol } = window.location;
   return `intent://${host}${pathname}${search}#Intent;scheme=${protocol.replace(':', '')};package=com.android.chrome;end`;
 }
@@ -62,6 +78,7 @@ const ProtectedVideoPlayer: React.FC<ProtectedVideoPlayerProps> = ({
   const recoveriesRef = useRef<number>(0);
   const retryTimerRef = useRef<number | undefined>(undefined);
   const [attempt, setAttempt] = useState<number>(0);
+  const [supportCode, setSupportCode] = useState<string>('');
   const waitTimerRef = useRef<number | undefined>(undefined);
 
   // A chunk failed (expired ticket, weak connection): get a fresh stream ticket and continue from
@@ -133,6 +150,7 @@ const ProtectedVideoPlayer: React.FC<ProtectedVideoPlayerProps> = ({
     setUseDrivePreviewFallback(false);
     lastRecoveryAtRef.current = 0;
     recoveriesRef.current = 0;
+    setSupportCode('');
 
     requestFinalReviewVideoPlayback(videoId, controller.signal)
       .then((res) => {
@@ -259,6 +277,9 @@ const ProtectedVideoPlayer: React.FC<ProtectedVideoPlayerProps> = ({
           <button type="button" onClick={() => setAttempt((n) => n + 1)}>أعد المحاولة</button>
           {error === STREAM_FAILED && chromeLink() && <a href={chromeLink() || undefined}>افتح في كروم</a>}
         </div>
+        {error === STREAM_FAILED && supportCode && (
+          <small dir="ltr" style={{ color: '#94a3b8', fontSize: '0.7rem' }}>{supportCode}</small>
+        )}
       </div>
     );
   }
@@ -327,11 +348,12 @@ const ProtectedVideoPlayer: React.FC<ProtectedVideoPlayerProps> = ({
           aria-label={title}
           onContextMenu={(e) => e.preventDefault()}
           onDragStart={(e) => e.preventDefault()}
-          onError={() => {
+          onError={(e) => {
             if (staticPublicDriveId) {
               setUseDrivePreviewFallback(true);
             } else if (!recoverStream()) {
               setError(STREAM_FAILED);
+              void failureCode(streamUrl, e.currentTarget.error?.code).then(setSupportCode);
             }
           }}
         />
