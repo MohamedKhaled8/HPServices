@@ -1716,9 +1716,9 @@ lottie-player {
   right: 0;
   /* Align to right for Arabic RTL */
   width: 100%;
-  /* dvh: only what the phone's browser bars leave visible, so the last items can be reached */
-  height: 100vh;
-  height: 100dvh;
+  /* Pinned top and bottom with no set height: 100vh is taller than what phone browser bars leave visible */
+  bottom: 0;
+  height: auto;
   overscroll-behavior: contain;
   /* REMOVED backdrop-filter blur - it's the #1 reason for mobile lag */
   background: rgba(15, 23, 42, 0.99);
@@ -1811,7 +1811,8 @@ lottie-player {
 
 .mobile-menu-overlay > .mobile-menu-content {
   flex-shrink: 0;
-  padding-bottom: calc(24px + env(safe-area-inset-bottom)) !important;
+  /* Room to pull the last button well clear of the bottom edge, whatever the browser covers */
+  padding-bottom: calc(110px + env(safe-area-inset-bottom)) !important;
 }
 
 .mobile-menu-content .mobile-nav-link {
