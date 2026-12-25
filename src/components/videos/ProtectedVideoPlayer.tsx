@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AlertCircle, Loader2, ShieldAlert } from 'lucide-react';
+import { AlertCircle, Loader2, Maximize2, Minimize2, ShieldAlert } from 'lucide-react';
 import {
   isSecondServerAnswering,
   requestFinalReviewVideoPlayback,
@@ -39,6 +39,11 @@ const ProtectedVideoPlayer: React.FC<ProtectedVideoPlayerProps> = ({
   const [privacyBlur, setPrivacyBlur] = useState<boolean>(false);
   const staticPublicDriveId = getStaticPublicDriveId(videoId);
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const shellRef = useRef<HTMLDivElement | null>(null);
+  // Full screen is the whole box and not the video alone, so the student's name stays on top of it.
+  const [nativeFull, setNativeFull] = useState<boolean>(false);
+  const [coverFull, setCoverFull] = useState<boolean>(false);
+  const isFull = nativeFull || coverFull;
   const resumeRef = useRef<{ time: number; play: boolean; speed: number } | null>(null);
   const lastRecoveryAtRef = useRef<number>(0);
   const waitTimerRef = useRef<number | undefined>(undefined);
@@ -114,7 +119,7 @@ const ProtectedVideoPlayer: React.FC<ProtectedVideoPlayerProps> = ({
           return;
         }
         setStreamUrl(res.streamUrl);
-        if (res.watermarkText) setWatermarkText(res.watermarkText);
+        if (res.watermarkText && res.watermarkText !== 'public') setWatermarkText(res.watermarkText);
       })
       .catch((err: unknown) => {
         if ((err as { name?: string })?.name === 'AbortError') return;
@@ -135,8 +140,8 @@ const ProtectedVideoPlayer: React.FC<ProtectedVideoPlayerProps> = ({
   useEffect(() => {
     const positions = [
       { top: '10%', left: '8%' },
-      { top: '14%', left: '62%' },
-      { top: '72%', left: '58%' },
+      { top: '14%', left: '40%' },
+      { top: '72%', left: '36%' },
       { top: '70%', left: '12%' },
     ];
     let idx = 0;
@@ -173,6 +178,7 @@ const ProtectedVideoPlayer: React.FC<ProtectedVideoPlayerProps> = ({
     };
 
     const onVisibility = () => {
+      if (document.hidden) videoRef.current?.pause();
       setPrivacyBlur(document.hidden);
     };
 
@@ -183,6 +189,27 @@ const ProtectedVideoPlayer: React.FC<ProtectedVideoPlayerProps> = ({
       document.removeEventListener('visibilitychange', onVisibility);
     };
   }, []);
+
+  useEffect(() => {
+    const onChange = () => setNativeFull(document.fullscreenElement === shellRef.current);
+    document.addEventListener('fullscreenchange', onChange);
+    return () => document.removeEventListener('fullscreenchange', onChange);
+  }, []);
+
+  const toggleFull = async () => {
+    if (coverFull) return setCoverFull(false);
+    if (document.fullscreenElement) return void document.exitFullscreen().catch(() => {});
+    const shell = shellRef.current;
+    if (!shell?.requestFullscreen) return setCoverFull(true); // iPhone
+    try {
+      await shell.requestFullscreen();
+      // Turn the phone's screen sideways, as the video's own button did. Not every browser allows it.
+      const orientation = screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> };
+      await orientation?.lock?.('landscape').catch(() => {});
+    } catch {
+      setCoverFull(true);
+    }
+  };
 
   if (loading) {
     return (
@@ -204,22 +231,23 @@ const ProtectedVideoPlayer: React.FC<ProtectedVideoPlayerProps> = ({
 
   return (
     <div
-      className={`frv-player-shell ${privacyBlur ? 'frv-player-shell--privacy-blur' : ''}`}
+      ref={shellRef}
+      className={`frv-player-shell ${privacyBlur ? 'frv-player-shell--privacy-blur' : ''} ${coverFull ? 'frv-player-shell--cover' : ''}`}
       style={{ userSelect: 'none', WebkitUserSelect: 'none' }}
       onContextMenu={(e) => e.preventDefault()}
       onDragStart={(e) => e.preventDefault()}
     >
       {useDrivePreviewFallback && staticPublicDriveId ? (
         <>
-          <iframe
-            className="frv-player-video"
-            src={`https://drive.google.com/file/d/${encodeURIComponent(staticPublicDriveId)}/preview`}
-            title={title}
-            sandbox="allow-scripts allow-same-origin allow-presentation"
-            allow="autoplay; fullscreen"
-            allowFullScreen
-            style={{ border: 0 }}
-          />
+          <div className="frv-drive-frame">
+            <iframe
+              className="frv-player-video"
+              src={`https://drive.google.com/file/d/${encodeURIComponent(staticPublicDriveId)}/preview`}
+              title={title}
+              sandbox="allow-scripts allow-same-origin allow-presentation"
+              allow="autoplay"
+            />
+          </div>
           <div
             aria-hidden="true"
             title=""
@@ -230,10 +258,10 @@ const ProtectedVideoPlayer: React.FC<ProtectedVideoPlayerProps> = ({
             }}
             style={{
               position: 'absolute',
-              top: '8px',
-              right: '8px',
-              width: '50px',
-              height: '46px',
+              top: '6px',
+              right: '6px',
+              width: '44px',
+              height: '40px',
               zIndex: 4,
               background: '#0f172a',
               borderRadius: '8px',
@@ -258,7 +286,7 @@ const ProtectedVideoPlayer: React.FC<ProtectedVideoPlayerProps> = ({
             if (resume.play) void e.currentTarget.play().catch(() => {});
           }}
           controls
-          controlsList="nodownload"
+          controlsList="nodownload nofullscreen noremoteplayback"
           disablePictureInPicture
           playsInline
           preload="metadata"
@@ -274,6 +302,15 @@ const ProtectedVideoPlayer: React.FC<ProtectedVideoPlayerProps> = ({
           }}
         />
       )}
+
+      <button
+        type="button"
+        className="frv-full-btn"
+        onClick={() => void toggleFull()}
+        aria-label={isFull ? 'تصغير الشاشة' : 'تكبير الشاشة'}
+      >
+        {isFull ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
+      </button>
 
       {watermarkText && (
         <div

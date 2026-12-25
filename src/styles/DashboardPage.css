@@ -1716,7 +1716,10 @@ lottie-player {
   right: 0;
   /* Align to right for Arabic RTL */
   width: 100%;
+  /* dvh: only what the phone's browser bars leave visible, so the last items can be reached */
   height: 100vh;
+  height: 100dvh;
+  overscroll-behavior: contain;
   /* REMOVED backdrop-filter blur - it's the #1 reason for mobile lag */
   background: rgba(15, 23, 42, 0.99);
   backdrop-filter: none;
@@ -1804,6 +1807,53 @@ lottie-player {
 
 .mobile-nav-link.logout {
   animation-delay: 0.5s;
+}
+
+.mobile-menu-overlay > .mobile-menu-content {
+  flex-shrink: 0;
+  padding-bottom: calc(24px + env(safe-area-inset-bottom)) !important;
+}
+
+.mobile-menu-content .mobile-nav-link {
+  flex-shrink: 0;
+  line-height: 1.4;
+}
+
+.mobile-menu-content .mobile-nav-link svg {
+  flex-shrink: 0;
+}
+
+/* Short phones: a smaller heading and tighter items so the whole list fits */
+@media (max-width: 968px) and (max-height: 820px) {
+  .mobile-menu-content {
+    gap: 6px !important;
+    padding-top: 8px !important;
+  }
+
+  .mobile-menu-content .mobile-profile-section {
+    padding: 8px 20px 4px !important;
+    margin-bottom: 4px !important;
+  }
+
+  .mobile-menu-content .mobile-profile-section .profile-avatar-hexagon {
+    width: 52px !important;
+    height: 52px !important;
+    font-size: 22px !important;
+  }
+
+  .mobile-menu-content .mobile-profile-section h3 {
+    margin-top: 8px !important;
+    font-size: 16px !important;
+  }
+
+  .mobile-menu-content .mobile-profile-section p {
+    margin: 0;
+  }
+
+  .mobile-menu-content .mobile-nav-link {
+    padding: 9px 16px !important;
+    font-size: 15px !important;
+  }
 }
 
 .mobile-menu-close {
