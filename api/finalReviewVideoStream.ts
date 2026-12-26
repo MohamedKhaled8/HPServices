@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { getHmacSecret } from './telemetry/_shared.js';
+import { googleVideo, isGoogleReady, videoPermission } from './_googleVideo.js';
 import { countVideoBytes, encryptForRelay } from './_videoTraffic.js';
 import type { FinalReviewStreamTokenPayload } from './finalReviewVideoAccess.js';
 
@@ -136,11 +137,32 @@ export async function canSiteSendFile(driveFileId: string): Promise<boolean> {
   }
 }
 
+export const canBrowserAskGoogle = (driveFileId: string): Promise<boolean> =>
+  isGoogleReady(driveFileId, getServerDriveAccessToken);
+
+/** For an approved subscriber's browser: where the video is on Google, and a permission that ends within the hour. */
+async function sendGoogleSource(payload: FinalReviewStreamTokenPayload, res: VercelResponse) {
+  if (payload.google !== true) return res.status(403).json({ error: 'Not for this ticket' });
+  try {
+    const [{ size, mimeType }, { token, until }] = await Promise.all([
+      googleVideo(payload.driveFileId, getServerDriveAccessToken),
+      videoPermission(),
+    ]);
+    return res
+      .status(200)
+      .json({ fileId: payload.driveFileId, permission: token, size, mimeType, usableUntil: Math.min(payload.exp, until) });
+  } catch (err) {
+    console.error('[finalReviewVideoStream] google:', err instanceof Error ? err.message : String(err));
+    return res.status(502).json({ error: 'Stream error' });
+  }
+}
+
 /** For the second server only: where this ticket's file is, encrypted so nobody else can read it. */
 async function sendSourceToRelay(req: VercelRequest, res: VercelResponse) {
   res.setHeader('Cache-Control', 'no-store');
   const payload = verifyStreamToken(typeof req.body?.token === 'string' ? req.body.token : '');
   if (!payload) return res.status(401).json({ error: 'Invalid or expired stream token' });
+  if (req.body?.google === true) return sendGoogleSource(payload, res);
   try {
     const driveToken = await getServerDriveAccessToken();
     const { size, mimeType } = await getDriveFileMeta(payload.driveFileId, driveToken);

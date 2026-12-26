@@ -4,6 +4,7 @@ import { isApprovedRequestStatus } from '../domain/accessPolicy.ts';
 import { FINAL_REVIEW_SERVICE_ID } from '../domain/constants.ts';
 import type { VideoPlaybackAuthorization } from '../domain/types.ts';
 import type { FinalReviewCatalogSnapshot } from '../domain/catalogSnapshot.ts';
+import { GOOGLE_VIDEO_PATH, isGoogleVideoWorkerReady } from './googleVideoWorker.ts';
 
 async function sendAccessAction(body: Record<string, unknown>): Promise<Response> {
   // Right after the page opens the saved login may not be ready yet. The public list does not need it.
@@ -89,7 +90,7 @@ export function syncFinalReviewEntitlements(studentIds?: Array<string | undefine
   })();
 }
 
-/** `direct`: after a break, take the video from the site itself and not from the second server. */
+/** `direct`: after a break, take the video from the site itself and not from Google or the second server. */
 export async function requestFinalReviewVideoPlayback(
   videoId: string,
   signal?: AbortSignal,
@@ -102,6 +103,7 @@ export async function requestFinalReviewVideoPlayback(
     };
   }
 
+  const worker = direct ? Promise.resolve(false) : isGoogleVideoWorkerReady();
   const currentUser = auth.currentUser;
   const idToken = currentUser ? await currentUser.getIdToken().catch(() => '') : '';
 
@@ -142,8 +144,13 @@ export async function requestFinalReviewVideoPlayback(
     };
   }
 
+  if (data.googleTicket && (await worker)) {
+    return { ...data, streamUrl: `${GOOGLE_VIDEO_PATH}${encodeURIComponent(data.googleTicket)}` };
+  }
   return data;
 }
+
+export const isFromGoogle = (streamUrl: string | null): boolean => Boolean(streamUrl?.startsWith(GOOGLE_VIDEO_PATH));
 
 /** The second video server's address in a stream link, or null when the site itself sends the video. */
 export function secondServerOf(streamUrl: string | null): string | null {

@@ -5,7 +5,7 @@ import { copyReader, siteCopy, siteMode, siteReader, type SiteReader } from './_
 import { isEnough, planRepair, type Entitlement, type SavedEntitlement } from './_videoApproval.js';
 import { changeVideoLibrary, readVideoLibrary } from './_videoLibrary.js';
 import { videoStreamUrl } from './_videoTraffic.js';
-import { canSiteSendFile } from './finalReviewVideoStream.js';
+import { canBrowserAskGoogle, canSiteSendFile } from './finalReviewVideoStream.js';
 import { adminView, isLibraryChange, studentView } from './_videoLibraryTypes.js';
 import {
   applySecurityHeaders,
@@ -79,6 +79,8 @@ export interface FinalReviewStreamTokenPayload {
   serviceId: string;
   driveFileId: string;
   exp: number;
+  /** The browser may take subscriber videos straight from Google with this ticket. */
+  google?: boolean;
 }
 
 export function signFinalReviewStreamToken(payload: FinalReviewStreamTokenPayload): string {
@@ -238,8 +240,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       });
     }
 
+    let maySeeAll = user?.isAdmin === true;
     if (user && !user.isAdmin && !isPublicVideo) {
       const { isAdmin, isApprovedSubscriber } = await readEntitlement(user.uid);
+      maySeeAll = isAdmin || isApprovedSubscriber;
       if (!isAdmin && !isApprovedSubscriber) {
         return res.status(403).json({
           authorized: false,
@@ -258,19 +262,20 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     const uid = user?.uid || 'public';
     const exp = Date.now() + STREAM_TOKEN_TTL_MS;
-    const streamToken = signFinalReviewStreamToken({
-      uid,
-      videoId,
-      serviceId: FINAL_REVIEW_SERVICE_ID,
-      driveFileId,
-      exp,
-    });
+    const ticket = { uid, videoId, serviceId: FINAL_REVIEW_SERVICE_ID, driveFileId, exp };
+    const streamToken = signFinalReviewStreamToken(ticket);
+    // Google's permission opens every subscriber video, so someone here only for a free video never gets it.
+    const [streamUrl, fromGoogle] = await Promise.all([
+      videoStreamUrl(streamToken, body.direct === true),
+      maySeeAll && body.direct !== true ? canBrowserAskGoogle(driveFileId) : false,
+    ]);
 
     const watermarkLabel = sanitizeText(user?.email || uid.slice(0, 8), 80);
 
     return res.status(200).json({
       authorized: true,
-      streamUrl: await videoStreamUrl(streamToken, body.direct === true),
+      streamUrl,
+      ...(fromGoogle ? { googleTicket: signFinalReviewStreamToken({ ...ticket, google: true }) } : {}),
       expiresAt: exp,
       watermarkText: watermarkLabel,
     });

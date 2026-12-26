@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AlertCircle, Loader2, Maximize2, Minimize2, ShieldAlert } from 'lucide-react';
 import {
+  isFromGoogle,
   isSecondServerAnswering,
   requestFinalReviewVideoPlayback,
   secondServerOf,
@@ -88,13 +89,15 @@ const ProtectedVideoPlayer: React.FC<ProtectedVideoPlayerProps> = ({
     if (!el) return false;
     if (Date.now() - lastRecoveryAtRef.current > 60_000) recoveriesRef.current = 0;
     if (recoveriesRef.current >= RETRY_WAITS_MS.length) return false;
+    // The first new try may be only an ended ticket; after that the video comes from the site.
+    const direct = !(isFromGoogle(streamUrl) && recoveriesRef.current === 0);
     const wait = RETRY_WAITS_MS[recoveriesRef.current++];
     lastRecoveryAtRef.current = Date.now();
     // A try that failed before the video opened must not lose the second the student had reached.
     resumeRef.current ??= { time: el.currentTime || 0, play: !el.paused, speed: el.playbackRate };
     window.clearTimeout(retryTimerRef.current);
     const timer = window.setTimeout(() => {
-      requestFinalReviewVideoPlayback(videoId, undefined, true)
+      requestFinalReviewVideoPlayback(videoId, undefined, direct)
         .then((res) => {
           if (retryTimerRef.current !== timer) return;
           if (res.authorized && res.streamUrl) {
@@ -116,13 +119,33 @@ const ProtectedVideoPlayer: React.FC<ProtectedVideoPlayerProps> = ({
     waitTimerRef.current = undefined;
   };
 
+  const bufferedSeconds = (): number => {
+    const ranges = videoRef.current?.buffered;
+    let total = 0;
+    for (let i = 0; ranges && i < ranges.length; i++) total += ranges.end(i) - ranges.start(i);
+    return total;
+  };
+
+  // A connection that hangs gives no error at all. Nothing new in 12 seconds: ask again from the same
+  // second. A slow connection still brings something, so it is left alone.
+  const watchForStall = () => {
+    const before = bufferedSeconds();
+    const timer = window.setTimeout(() => {
+      const el = videoRef.current;
+      if (waitTimerRef.current !== timer || !el || el.readyState < 1 || el.paused) return;
+      if (bufferedSeconds() !== before) watchForStall();
+      else if (navigator.onLine === false || !recoverStream()) watchForStall();
+    }, 12_000);
+    waitTimerRef.current = timer;
+  };
+
   // When the second server goes away, the browser retries silently for over half a minute
   // before it reports an error. Ask the server after a few seconds and move to the site
   // if it is gone; if it answers, the wait is only a slow connection.
   const startWaitWatch = () => {
     stopWaitWatch();
     const server = secondServerOf(streamUrl);
-    if (!server) return;
+    if (!server) return watchForStall();
     const timer = window.setTimeout(async () => {
       const answering = await isSecondServerAnswering(server);
       if (waitTimerRef.current !== timer) return;

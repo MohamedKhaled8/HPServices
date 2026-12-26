@@ -97,6 +97,8 @@ export interface FinalReviewAccessEvaluation {
 export interface VideoPlaybackAuthorization {
   authorized: boolean;
   streamUrl?: string;
+  /** Given when the browser may take the video straight from Google. */
+  googleTicket?: string;
   expiresAt?: number;
   watermarkText?: string;
   reason?: string;
