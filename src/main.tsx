@@ -8,3 +8,8 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
     <App />
   </AppErrorBoundary>
 );
+
+// Keeps this address working from the site's copy if the host pauses it (public/frv-sw.js).
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  navigator.serviceWorker.register('/frv-sw.js').catch(() => {});
+}
