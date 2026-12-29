@@ -54,24 +54,36 @@ async function isSiteShareUsed(): Promise<boolean> {
     1500,
     null
   );
-  // No answer: keep what was known last.
-  share = { used: sent === null ? (share?.used ?? false) : sent >= SITE_SHARE_BYTES, at: Date.now() };
+  // No answer: keep what was known last, and when nothing is known spare the site.
+  share = { used: sent === null ? (share?.used ?? true) : sent >= SITE_SHARE_BYTES, at: Date.now() };
   return share.used;
 }
 
-const isRelayReady = (): Promise<boolean> =>
-  within(
+let relayReadyUntil = 0;
+
+async function isRelayReady(): Promise<boolean> {
+  if (Date.now() < relayReadyUntil) return true;
+  const ready = await within(
     fetch(`${RELAY_URL}/api/final-review-video/ready`, { signal: AbortSignal.timeout(2500) }).then((r) => r.ok),
     2600,
     false
   );
-
-/** Where the player should take this video from. `direct` is asked for after the second server failed. */
-export async function videoStreamUrl(ticket: string, direct: boolean): Promise<string> {
-  const query = `token=${encodeURIComponent(ticket)}`;
-  const useRelay = !direct && (await isSiteShareUsed()) && (await isRelayReady());
-  return useRelay ? `${RELAY_URL}/api/final-review-video?${query}` : `/api/finalReviewVideoStream?${query}`;
+  if (ready) relayReadyUntil = Date.now() + 20_000;
+  return ready;
 }
+
+/**
+ * The second server's address for this video once the site's share is used, else null. Every way to a video
+ * asks here, the backup ways too: the site sends one past its share only while the second server is down.
+ */
+export async function relayUrlFor(ticket: string): Promise<string | null> {
+  const useRelay = (await isSiteShareUsed()) && (await isRelayReady());
+  return useRelay ? `${RELAY_URL}/api/final-review-video?token=${encodeURIComponent(ticket)}` : null;
+}
+
+/** Where the player should take this video from. */
+export const videoStreamUrl = async (ticket: string): Promise<string> =>
+  (await relayUrlFor(ticket)) ?? `/api/finalReviewVideoStream?token=${encodeURIComponent(ticket)}`;
 
 let relayKey: { pem: string; at: number } | null = null;
 

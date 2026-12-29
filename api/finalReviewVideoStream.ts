@@ -2,7 +2,7 @@ import crypto from 'crypto';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { getHmacSecret } from './telemetry/_shared.js';
 import { googleVideo, isGoogleReady, videoPermission } from './_googleVideo.js';
-import { countVideoBytes, encryptForRelay } from './_videoTraffic.js';
+import { countVideoBytes, encryptForRelay, relayUrlFor } from './_videoTraffic.js';
 import type { FinalReviewStreamTokenPayload } from './finalReviewVideoAccess.js';
 
 const FINAL_REVIEW_SERVICE_ID = '8';
@@ -190,6 +190,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const payload = verifyStreamToken(tokenParam);
   if (!payload) {
     return res.status(401).json({ error: 'Invalid or expired stream token' });
+  }
+
+  const relayUrl = await relayUrlFor(tokenParam);
+  if (relayUrl) {
+    res.setHeader('Cache-Control', 'no-store');
+    return res.redirect(307, relayUrl);
   }
 
   try {

@@ -266,7 +266,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const streamToken = signFinalReviewStreamToken(ticket);
     // Google's permission opens every subscriber video, so someone here only for a free video never gets it.
     const [streamUrl, fromGoogle] = await Promise.all([
-      videoStreamUrl(streamToken, body.direct === true),
+      videoStreamUrl(streamToken),
       maySeeAll && body.direct !== true ? canBrowserAskGoogle(driveFileId) : false,
     ]);
 
