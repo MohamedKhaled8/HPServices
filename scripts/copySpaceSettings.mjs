@@ -10,6 +10,7 @@ import dotenv from 'dotenv';
 const PAGE = 'https://huggingface.co/spaces/mohamedKhaled0551/hpservices-backend/settings';
 const READY = 'https://mohamedkhaled0551-hpservices-backend.hf.space/api/site-ready';
 const NAMES = [
+  'FIREBASE_PROJECT_ID',
   'FIREBASE_CLIENT_EMAIL',
   'FIREBASE_PRIVATE_KEY',
   'SUPABASE_URL',
