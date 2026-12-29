@@ -8,6 +8,7 @@
 const { Readable } = require('stream');
 const { pipeline } = require('stream/promises');
 const automationCrypto = require('./automationCrypto');
+const { isSiteHere } = require('./siteServer');
 
 const SITE_URL = process.env.VIDEO_SITE_URL || 'https://hpservice.vercel.app';
 const MAX_PART_BYTES = 4 * 1024 * 1024;
@@ -26,8 +27,18 @@ class RelayError extends Error {
     }
 }
 
+/** The site's first address, then its copy on this server when the first is paused or did not make this ticket. */
 async function askSite(ticket) {
-    const res = await fetch(`${SITE_URL}/api/finalReviewVideoStream`, {
+    try {
+        return await askSiteAt(SITE_URL, ticket);
+    } catch (err) {
+        if (!isSiteHere()) throw err;
+        return askSiteAt(`http://127.0.0.1:${Number(process.env.PORT) || 3001}`, ticket);
+    }
+}
+
+async function askSiteAt(address, ticket) {
+    const res = await fetch(`${address}/api/finalReviewVideoStream`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ token: ticket }),
