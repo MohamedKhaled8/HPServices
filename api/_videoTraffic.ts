@@ -1,17 +1,17 @@
 /**
  * Every video byte sent by the site counts toward Vercel's free monthly allowance (10 GB), and going
- * over it can pause the whole site. Videos use the site up to a safe share of it, then the second server.
+ * over it can pause the whole site. So videos come from Google or from the second server. The site sends
+ * one itself only while the second server is down, and never more than a small fixed amount in 30 days.
  */
 import crypto from 'crypto';
 import { getTelemetryDb } from './telemetry/_shared.js';
 
 const RELAY_URL = process.env.VIDEO_RELAY_URL || 'https://mohamedkhaled0551-hpservices-backend.hf.space';
-/** The rest of the allowance is left for everything else the site does. */
-export const SITE_SHARE_BYTES = Number(process.env.VIDEO_SITE_SHARE_BYTES || 6e9);
+export const EMERGENCY_BYTES = Number(process.env.VIDEO_EMERGENCY_BYTES ?? 1e9);
 const DAYS = 30;
 const DAY_MS = 24 * 60 * 60 * 1000;
-const TRAFFIC_REF = 'finalReview_cache/traffic';
-const FRESH_MS = 60_000;
+const TRAFFIC_REF = 'finalReview_cache/siteVideo';
+const FRESH_MS = 10_000;
 const KEY_FRESH_MS = 10 * 60_000;
 
 const dayKey = (at: number): string => new Date(at).toISOString().slice(0, 10);
@@ -42,21 +42,21 @@ export async function countVideoBytes(bytes: number): Promise<void> {
   );
 }
 
-let share: { used: boolean; at: number } | null = null;
+let allowance: { left: boolean; at: number } | null = null;
 
-async function isSiteShareUsed(): Promise<boolean> {
-  if (share && Date.now() - share.at < FRESH_MS) return share.used;
+/** Whether the site may still send a piece of video itself. No answer about what was sent means no. */
+export async function maySiteSendVideo(): Promise<boolean> {
+  if (allowance && Date.now() - allowance.at < FRESH_MS) return allowance.left;
   const sent = await within(
     (async () => {
       const days = await getTelemetryDb().ref(TRAFFIC_REF).orderByKey().limitToLast(DAYS + 1).get();
       return recentBytes(days.val() as Record<string, unknown> | null, Date.now());
     })(),
-    1500,
+    2500,
     null
   );
-  // No answer: keep what was known last, and when nothing is known spare the site.
-  share = { used: sent === null ? (share?.used ?? true) : sent >= SITE_SHARE_BYTES, at: Date.now() };
-  return share.used;
+  allowance = { left: sent !== null && sent < EMERGENCY_BYTES, at: Date.now() };
+  return allowance.left;
 }
 
 let relayReadyUntil = 0;
@@ -72,13 +72,9 @@ async function isRelayReady(): Promise<boolean> {
   return ready;
 }
 
-/**
- * The second server's address for this video once the site's share is used, else null. Every way to a video
- * asks here, the backup ways too: the site sends one past its share only while the second server is down.
- */
+/** The second server's address for this video, or null while that server is down. Every way to a video asks here. */
 export async function relayUrlFor(ticket: string): Promise<string | null> {
-  const useRelay = (await isSiteShareUsed()) && (await isRelayReady());
-  return useRelay ? `${RELAY_URL}/api/final-review-video?token=${encodeURIComponent(ticket)}` : null;
+  return (await isRelayReady()) ? `${RELAY_URL}/api/final-review-video?token=${encodeURIComponent(ticket)}` : null;
 }
 
 /** Where the player should take this video from. */
