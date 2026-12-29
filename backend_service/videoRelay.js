@@ -8,9 +8,9 @@
 const { Readable } = require('stream');
 const { pipeline } = require('stream/promises');
 const automationCrypto = require('./automationCrypto');
-const { isSiteHere } = require('./siteServer');
 
-const SITE_URL = process.env.VIDEO_SITE_URL || 'https://hpservice.vercel.app';
+/** The site has two addresses; each one checks only the tickets it gave. */
+const SITE_URLS = (process.env.VIDEO_SITE_URL || 'https://hpservice.vercel.app,https://hpservices.vercel.app').split(',');
 const MAX_PART_BYTES = 4 * 1024 * 1024;
 // Keeps the automation on this server comfortable; above it the player uses the site.
 const MAX_AT_ONCE = 120;
@@ -27,14 +27,16 @@ class RelayError extends Error {
     }
 }
 
-/** The site's first address, then its copy on this server when the first is paused or did not make this ticket. */
 async function askSite(ticket) {
-    try {
-        return await askSiteAt(SITE_URL, ticket);
-    } catch (err) {
-        if (!isSiteHere()) throw err;
-        return askSiteAt(`http://127.0.0.1:${Number(process.env.PORT) || 3001}`, ticket);
+    let failure;
+    for (const address of SITE_URLS) {
+        try {
+            return await askSiteAt(address, ticket);
+        } catch (err) {
+            failure = err;
+        }
     }
+    throw failure;
 }
 
 async function askSiteAt(address, ticket) {
