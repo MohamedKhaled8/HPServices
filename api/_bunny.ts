@@ -10,6 +10,8 @@ import type { VideoLibrary, VideoSource } from './_videoLibraryTypes.js';
 
 const LIBRARY_ID = process.env.BUNNY_LIBRARY_ID || '859285';
 const CDN_HOST = process.env.BUNNY_CDN_HOST || '';
+const API_KEY = (process.env.BUNNY_API_KEY ?? '').trim();
+const TOKEN_KEY = (process.env.BUNNY_TOKEN_KEY ?? '').trim();
 const API = `https://video.bunnycdn.com/library/${LIBRARY_ID}/videos`;
 const SITE_URL = 'https://hpservice.vercel.app/';
 const HOUR_MS = 60 * 60 * 1000;
@@ -28,7 +30,7 @@ interface BunnyVideo {
 
 /** Until the owner turns it on for students, only admins get the videos from Bunny. */
 export const isBunnyFor = (isAdmin: boolean): boolean =>
-  Boolean(process.env.BUNNY_TOKEN_KEY && CDN_HOST) && (isAdmin || process.env.BUNNY_FOR_STUDENTS === 'on');
+  Boolean(TOKEN_KEY && CDN_HOST) && (isAdmin || process.env.BUNNY_FOR_STUDENTS === 'on');
 
 /** A Bunny address that opens this one file and stops working at `expires` (seconds). */
 export function signBunnyUrl(host: string, path: string, expires: number, key: string): string {
@@ -66,19 +68,18 @@ async function isAnswering(path: string, url: string): Promise<boolean> {
 /** Where the player takes this video from Bunny, or null when it must use the older ways. */
 export async function bunnyStreamUrl(source: VideoSource, usableUntil: number): Promise<string | null> {
   const { bunnyId, bunnyFile } = source;
-  const key = process.env.BUNNY_TOKEN_KEY;
-  if (!key || !CDN_HOST || typeof bunnyId !== 'string' || typeof bunnyFile !== 'string') return null;
+  if (!TOKEN_KEY || !CDN_HOST || typeof bunnyId !== 'string' || typeof bunnyFile !== 'string') return null;
   const path = `/${bunnyId}/${bunnyFile}`;
   // The same address for an hour, so watching again can use what the browser kept.
   const expires = (Math.ceil(usableUntil / HOUR_MS) * HOUR_MS) / 1000;
-  const url = signBunnyUrl(CDN_HOST, path, expires, key);
+  const url = signBunnyUrl(CDN_HOST, path, expires, TOKEN_KEY);
   return (await isAnswering(path, url)) ? url : null;
 }
 
 async function askBunny<T>(path: string, init: RequestInit = {}): Promise<T> {
   const res = await fetch(`${API}${path}`, {
     ...init,
-    headers: { AccessKey: process.env.BUNNY_API_KEY ?? '', Accept: 'application/json', 'Content-Type': 'application/json' },
+    headers: { AccessKey: API_KEY, Accept: 'application/json', 'Content-Type': 'application/json' },
     signal: AbortSignal.timeout(8000),
   });
   if (!res.ok) throw new Error(`Bunny answered ${res.status}`);
@@ -139,7 +140,7 @@ export async function syncBunny(
   prepare: (driveFileId: string) => Promise<unknown>,
   only?: string
 ): Promise<void> {
-  if (!process.env.BUNNY_API_KEY || (!only && Date.now() - lastSyncAt < CHECK_EVERY_MS)) return;
+  if (!API_KEY || (!only && Date.now() - lastSyncAt < CHECK_EVERY_MS)) return;
   const waiting = Object.keys(library.sources).filter(
     (id) => !library.sources[id].bunnyFile && (!only || id === only) && library.items.some((item) => item.id === id)
   );
@@ -161,7 +162,7 @@ export async function syncBunny(
 
 /** After a video is deleted from the dashboard, its copy stops costing money. */
 export async function deleteBunnyCopy(source: VideoSource | undefined): Promise<void> {
-  if (!process.env.BUNNY_API_KEY || typeof source?.bunnyId !== 'string' || !GUID_RE.test(source.bunnyId)) return;
+  if (!API_KEY || typeof source?.bunnyId !== 'string' || !GUID_RE.test(source.bunnyId)) return;
   await askBunny(`/${source.bunnyId}`, { method: 'DELETE' }).catch((err) =>
     console.warn('[bunny] copy not deleted:', err instanceof Error ? err.message : String(err))
   );
