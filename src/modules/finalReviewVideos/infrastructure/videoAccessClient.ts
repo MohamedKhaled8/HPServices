@@ -152,9 +152,11 @@ export async function requestFinalReviewVideoPlayback(
 
 export const isFromGoogle = (streamUrl: string | null): boolean => Boolean(streamUrl?.startsWith(GOOGLE_VIDEO_PATH));
 
+export const isFromBunny = (streamUrl: string | null): boolean => /^https:\/\/[^/]+\.b-cdn\.net\//.test(streamUrl ?? '');
+
 /** The second video server's address in a stream link, or null when the site itself sends the video. */
 export function secondServerOf(streamUrl: string | null): string | null {
-  return streamUrl?.startsWith('http') ? new URL(streamUrl).origin : null;
+  return streamUrl?.startsWith('http') && !isFromBunny(streamUrl) ? new URL(streamUrl).origin : null;
 }
 
 export async function isSecondServerAnswering(origin: string): Promise<boolean> {

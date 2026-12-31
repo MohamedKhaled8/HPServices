@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AlertCircle, Loader2, Maximize2, Minimize2, ShieldAlert } from 'lucide-react';
 import {
+  isFromBunny,
   isFromGoogle,
   isSecondServerAnswering,
   requestFinalReviewVideoPlayback,
@@ -90,7 +91,7 @@ const ProtectedVideoPlayer: React.FC<ProtectedVideoPlayerProps> = ({
     if (Date.now() - lastRecoveryAtRef.current > 60_000) recoveriesRef.current = 0;
     if (recoveriesRef.current >= RETRY_WAITS_MS.length) return false;
     // The first new try may be only an ended ticket; after that the video comes from the site.
-    const direct = !(isFromGoogle(streamUrl) && recoveriesRef.current === 0);
+    const direct = !((isFromGoogle(streamUrl) || isFromBunny(streamUrl)) && recoveriesRef.current === 0);
     const wait = RETRY_WAITS_MS[recoveriesRef.current++];
     lastRecoveryAtRef.current = Date.now();
     // A try that failed before the video opened must not lose the second the student had reached.

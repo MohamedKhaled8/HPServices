@@ -68,15 +68,15 @@ export async function readVideoLibrary(): Promise<VideoLibrary> {
 }
 
 /** Applies one change to the newest list; two changes at the same moment are both kept. */
-export async function changeVideoLibrary(
-  action: string,
-  body: Record<string, unknown>
+export async function editVideoLibrary(
+  edit: (library: VideoLibrary, now: string) => VideoLibrary
 ): Promise<{ before: VideoLibrary; after: VideoLibrary }> {
   const sb = siteCopy();
   for (let attempt = 0; attempt < 6; attempt++) {
     const { library: before, version } = await readStored(sb);
     const now = new Date().toISOString();
-    const after = changeLibrary(before, action, body, now);
+    const after = edit(before, now);
+    if (after === before) return { before, after };
     const { data, error } = await sb
       .from('site_docs')
       .update({ data: after, updated_at: now })
@@ -95,3 +95,7 @@ export async function changeVideoLibrary(
   }
   throw new Error('videoLibrary: too many changes at once');
 }
+
+/** One change asked for by the dashboard. */
+export const changeVideoLibrary = (action: string, body: Record<string, unknown>) =>
+  editVideoLibrary((library, now) => changeLibrary(library, action, body, now));

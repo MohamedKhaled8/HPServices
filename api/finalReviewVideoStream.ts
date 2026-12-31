@@ -137,6 +137,9 @@ export async function canSiteSendFile(driveFileId: string): Promise<boolean> {
   }
 }
 
+/** Lets the site's own Google account read this video. */
+export const shareWithSite = (driveFileId: string) => googleVideo(driveFileId, getServerDriveAccessToken);
+
 export const canBrowserAskGoogle = (driveFileId: string): Promise<boolean> =>
   isGoogleReady(driveFileId, getServerDriveAccessToken);
 

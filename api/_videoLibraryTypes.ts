@@ -71,10 +71,13 @@ function saveVideo(library: VideoLibrary, body: Action): VideoLibrary {
   if (!isVideoItem(item) || item.serviceKey !== FINAL_REVIEW_SERVICE_KEY) return bad('بيانات الفيديو غير مكتملة.');
   if (!clean(item.title)) return bad('يرجى إدخال عنوان الفيديو.');
   if (!isObject(source) || !clean(source.driveFileId)) return bad('ملف الفيديو غير معروف على Google Drive.');
+  // Saved again after a cut connection: what is already known about the same file stays.
+  const known = library.sources[item.id];
+  const kept = known?.driveFileId === source.driveFileId ? known : {};
   return {
     ...library,
     items: [item, ...library.items.filter((other) => other.id !== item.id)],
-    sources: { ...library.sources, [item.id]: source as VideoSource },
+    sources: { ...library.sources, [item.id]: { ...kept, ...source } as VideoSource },
   };
 }
 

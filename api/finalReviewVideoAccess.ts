@@ -4,8 +4,9 @@ import { verifyExamUser, type VerifiedExamUser } from './_examsAuth.js';
 import { copyReader, siteCopy, siteMode, siteReader, type SiteReader } from './_siteDatabase.js';
 import { isEnough, planRepair, type Entitlement, type SavedEntitlement } from './_videoApproval.js';
 import { changeVideoLibrary, readVideoLibrary } from './_videoLibrary.js';
+import { bunnyStreamUrl, deleteBunnyCopy, isBunnyFor, syncBunny } from './_bunny.js';
 import { videoStreamUrl } from './_videoTraffic.js';
-import { canBrowserAskGoogle, canSiteSendFile } from './finalReviewVideoStream.js';
+import { canBrowserAskGoogle, canSiteSendFile, shareWithSite } from './finalReviewVideoStream.js';
 import { adminView, isLibraryChange, studentView } from './_videoLibraryTypes.js';
 import {
   applySecurityHeaders,
@@ -241,9 +242,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     let maySeeAll = user?.isAdmin === true;
+    let isAdminViewer = maySeeAll;
     if (user && !user.isAdmin && !isPublicVideo) {
       const { isAdmin, isApprovedSubscriber } = await readEntitlement(user.uid);
       maySeeAll = isAdmin || isApprovedSubscriber;
+      isAdminViewer = isAdmin;
       if (!isAdmin && !isApprovedSubscriber) {
         return res.status(403).json({
           authorized: false,
@@ -252,7 +255,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
     }
 
-    const driveFileId = library.sources[videoId]?.driveFileId;
+    const source = library.sources[videoId];
+    const driveFileId = source?.driveFileId;
     if (!driveFileId) {
       return res.status(404).json({
         authorized: false,
@@ -262,6 +266,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     const uid = user?.uid || 'public';
     const exp = Date.now() + STREAM_TOKEN_TTL_MS;
+    const watermarkLabel = sanitizeText(user?.email || uid.slice(0, 8), 80);
+    // `direct` is asked for after a break, so the video then comes from somewhere else.
+    const bunnyUrl = body.direct !== true && isBunnyFor(isAdminViewer) ? await bunnyStreamUrl(source, exp) : null;
+    if (bunnyUrl) {
+      return res.status(200).json({ authorized: true, streamUrl: bunnyUrl, expiresAt: exp, watermarkText: watermarkLabel });
+    }
+
     const ticket = { uid, videoId, serviceId: FINAL_REVIEW_SERVICE_ID, driveFileId, exp };
     const streamToken = signFinalReviewStreamToken(ticket);
     // Google's permission opens every subscriber video, so someone here only for a free video never gets it.
@@ -269,8 +280,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       videoStreamUrl(streamToken),
       maySeeAll && body.direct !== true ? canBrowserAskGoogle(driveFileId) : false,
     ]);
-
-    const watermarkLabel = sanitizeText(user?.email || uid.slice(0, 8), 80);
 
     return res.status(200).json({
       authorized: true,
@@ -303,9 +312,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 async function handleLibraryAction(action: string, req: VercelRequest, res: VercelResponse) {
   try {
     if (!(await isVideoAdmin(await verifyExamUser(req)))) throw new Error('FORBIDDEN: admins only');
-    if (action === 'library') return res.status(200).json(adminView(await readVideoLibrary()));
+    if (action === 'library') {
+      const library = await readVideoLibrary();
+      await syncBunny(library, shareWithSite);
+      return res.status(200).json(adminView(library));
+    }
     const { before, after } = await changeVideoLibrary(action, (req.body || {}) as Record<string, unknown>);
     const removed = action === 'deleteVideo' ? before.sources[String(req.body?.videoId || '').trim()] : undefined;
+    if (removed) await deleteBunnyCopy(removed);
+    if (action === 'saveVideo') await syncBunny(after, shareWithSite, String((req.body?.item as { id?: unknown })?.id ?? ''));
     return res.status(200).json({ ...adminView(after), ...(removed ? { driveFileId: removed.driveFileId } : {}) });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
