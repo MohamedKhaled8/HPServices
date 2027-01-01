@@ -102,6 +102,17 @@ const remember = (videoId: string, driveFileId: string, facts: Record<string, un
 
 const mayAskAgain = (source: VideoSource, now: number): boolean => now - Number(source.bunnyAskedAt || 0) > HOUR_MS;
 
+/** Written before sending, so two visitors at the same moment do not send the same video twice. */
+async function claim(videoId: string, driveFileId: string): Promise<boolean> {
+  const at = Date.now();
+  const { before, after } = await editVideoLibrary((library) => {
+    const source = library.sources[videoId];
+    if (source?.driveFileId !== driveFileId || !mayAskAgain(source, at)) return library;
+    return { ...library, sources: { ...library.sources, [videoId]: { ...source, bunnyAskedAt: at } } };
+  });
+  return before !== after;
+}
+
 async function moveOn(library: VideoLibrary, videoId: string, prepare: (driveFileId: string) => Promise<unknown>): Promise<void> {
   const source = library.sources[videoId];
   const { driveFileId } = source;
@@ -115,8 +126,7 @@ async function moveOn(library: VideoLibrary, videoId: string, prepare: (driveFil
   }
   if (!mayAskAgain(source, Date.now())) return;
   await prepare(driveFileId);
-  // Written first, so two open dashboards do not send the same video twice.
-  await remember(videoId, driveFileId, { bunnyAskedAt: Date.now() });
+  if (!(await claim(videoId, driveFileId))) return;
   const title = library.items.find((item) => item.id === videoId)?.title ?? '';
   await askBunny('/fetch', {
     method: 'POST',
@@ -129,17 +139,25 @@ async function moveOn(library: VideoLibrary, videoId: string, prepare: (driveFil
   });
 }
 
+/** Keeps the server awake for this work after it answered; the same switch `@vercel/functions` uses. */
+function afterAnswer(work: Promise<void>): void {
+  const host = (globalThis as Record<symbol, unknown>)[Symbol.for('@vercel/request-context')] as
+    | { get?: () => { waitUntil?: (work: Promise<unknown>) => void } | undefined }
+    | undefined;
+  host?.get?.()?.waitUntil?.(work);
+}
+
 let lastSyncAt = 0;
 
 /**
  * One step for one video that has no ready copy yet: send it to Bunny, or see whether it is ready.
- * Never fails, and never holds the answer for long. `prepare` lets the site's account read the file.
+ * Runs after the answer was sent, so nobody waits for it, and never fails. `prepare` lets the site's account read the file.
  */
-export async function syncBunny(
+export function syncBunny(
   library: VideoLibrary,
   prepare: (driveFileId: string) => Promise<unknown>,
   only?: string
-): Promise<void> {
+): void {
   if (!API_KEY || (!only && Date.now() - lastSyncAt < CHECK_EVERY_MS)) return;
   const waiting = Object.keys(library.sources).filter(
     (id) => !library.sources[id].bunnyFile && (!only || id === only) && library.items.some((item) => item.id === id)
@@ -148,16 +166,11 @@ export async function syncBunny(
   lastSyncAt = Date.now();
   // A different one each time, so a video that cannot be converted does not hold the others.
   const videoId = waiting[Math.floor(Math.random() * waiting.length)];
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<void>((resolve) => {
-    timer = setTimeout(resolve, 9000);
-  });
-  await Promise.race([
+  afterAnswer(
     moveOn(library, videoId, prepare).catch((err) =>
       console.warn('[bunny]', videoId, err instanceof Error ? err.message : String(err))
-    ),
-    late,
-  ]).finally(() => clearTimeout(timer));
+    )
+  );
 }
 
 /** After a video is deleted from the dashboard, its copy stops costing money. */

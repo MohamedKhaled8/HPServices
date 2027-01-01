@@ -192,7 +192,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       direct?: boolean;
     };
     const action = sanitizeText(body.action, 32);
-    if (action === 'catalog') return res.status(200).json(studentView(await readVideoLibrary()));
+    if (action === 'catalog') {
+      const library = await readVideoLibrary();
+      syncBunny(library, shareWithSite);
+      return res.status(200).json(studentView(library));
+    }
     if (action === 'status') return await handleStatusAction(req, res);
     if (action === 'syncEntitlements') return await handleSyncEntitlementsAction(req, body, res);
     if (action === 'library' || isLibraryChange(action)) return await handleLibraryAction(action, req, res);
@@ -314,13 +318,13 @@ async function handleLibraryAction(action: string, req: VercelRequest, res: Verc
     if (!(await isVideoAdmin(await verifyExamUser(req)))) throw new Error('FORBIDDEN: admins only');
     if (action === 'library') {
       const library = await readVideoLibrary();
-      await syncBunny(library, shareWithSite);
+      syncBunny(library, shareWithSite);
       return res.status(200).json(adminView(library));
     }
     const { before, after } = await changeVideoLibrary(action, (req.body || {}) as Record<string, unknown>);
     const removed = action === 'deleteVideo' ? before.sources[String(req.body?.videoId || '').trim()] : undefined;
     if (removed) await deleteBunnyCopy(removed);
-    if (action === 'saveVideo') await syncBunny(after, shareWithSite, String((req.body?.item as { id?: unknown })?.id ?? ''));
+    if (action === 'saveVideo') syncBunny(after, shareWithSite, String((req.body?.item as { id?: unknown })?.id ?? ''));
     return res.status(200).json({ ...adminView(after), ...(removed ? { driveFileId: removed.driveFileId } : {}) });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
