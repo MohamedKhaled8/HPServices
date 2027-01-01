@@ -29,10 +29,10 @@ import { useFinalReviewVideos } from '../../../modules/finalReviewVideos/applica
 import {
   FINAL_REVIEW_ACCEPTED_VIDEO_EXTENSIONS,
   FINAL_REVIEW_SERVICE_ID,
-  FINAL_REVIEW_VIDEOS_FOLDER_NAME,
 } from '../../../modules/finalReviewVideos/domain/constants';
 import { defaultFinalReviewVideosRepository } from '../../../modules/finalReviewVideos/infrastructure/finalReviewVideosRepository';
 import { defaultGoogleDriveVideoStorage } from '../../../modules/finalReviewVideos/infrastructure/googleDriveVideosStorage';
+import type { FinalReviewVideoCatalogItem } from '../../../modules/finalReviewVideos/domain/types';
 import '../../../styles/FinalReviewVideos.css';
 import { withoutLimitWords } from '../../../utils/limitWords';
 
@@ -71,10 +71,16 @@ function formatETA(bytesRemaining: number, bytesPerSecond: number): string {
   return `${Math.ceil(seconds / 3600)}h`;
 }
 
+function publishLabel({ preparing, isPublished }: FinalReviewVideoCatalogItem): string {
+  if (preparing === 'failed') return 'الملف ده فيه مشكلة، امسحه وارفعه تاني';
+  if (!isPublished) return 'مخفي';
+  return preparing ? 'بيتجهز، هيظهر للطلاب بعد دقايق' : 'منشور للطلاب';
+}
+
 const STATUS_LABELS: Record<string, string> = {
   idle: 'جاهز للرفع',
-  checking_folder: `جاري التحقق من مجلد «${FINAL_REVIEW_VIDEOS_FOLDER_NAME}» على Google Drive...`,
-  uploading: 'جاري رفع الفيديو إلى Google Drive...',
+  checking_folder: 'جاري تجهيز الرفع...',
+  uploading: 'جاري رفع الفيديو... سيب الصفحة مفتوحة لحد ما يخلص',
   saving_db: 'جاري حفظ بيانات الفيديو في قاعدة البيانات...',
   paused_offline: 'متوقف مؤقتاً — لا يوجد اتصال بالإنترنت',
   error: 'تعذر إكمال الرفع',
@@ -272,7 +278,7 @@ const FinalReviewVideosTab: React.FC<FinalReviewVideosTabProps> = ({ showAlert }
         await defaultGoogleDriveVideoStorage.deleteVideo(driveFileId);
       }
       if (previewVideoId === videoId) setPreviewVideoId(null);
-      showAlert('تم الحذف', 'تم حذف الفيديو من قاعدة البيانات وGoogle Drive.', 'success');
+      showAlert('تم الحذف', 'تم حذف الفيديو نهائياً.', 'success');
     } catch (err: any) {
       showAlert('خطأ', err?.message || 'تعذر حذف الفيديو.', 'error');
     } finally {
@@ -446,7 +452,7 @@ const FinalReviewVideosTab: React.FC<FinalReviewVideosTabProps> = ({ showAlert }
             {state.status === 'success' && (
               <div style={{ color: '#047857', fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
                 <CheckCircle2 size={16} />
-                تم رفع الفيديو داخل مجلد «{FINAL_REVIEW_VIDEOS_FOLDER_NAME}» وربطه بخدمة المراجعة النهائية.
+                تم رفع الفيديو. بيتجهز دلوقتي وهيظهر للطلاب لوحده بعد دقايق، وتقدر تقفل الصفحة.
               </div>
             )}
           </div>
@@ -741,7 +747,7 @@ const FinalReviewVideosTab: React.FC<FinalReviewVideosTabProps> = ({ showAlert }
                             {video.description && <p className="frv-video-desc">{video.description}</p>}
                             <div className="frv-video-meta">
                               <span>{formatBytes(video.fileSizeBytes)}</span>
-                              <span>• {video.isPublished ? 'منشور للطلاب' : 'مخفي'}</span>
+                              <span>• {publishLabel(video)}</span>
                               <span>• {video.isPublic ? 'علني للكل' : 'للمشتركين فقط'}</span>
                             </div>
                             <div className="frv-actions-row" style={{ marginTop: '0.6rem' }}>
@@ -852,7 +858,7 @@ const FinalReviewVideosTab: React.FC<FinalReviewVideosTabProps> = ({ showAlert }
                       {video.description && <p className="frv-video-desc">{video.description}</p>}
                       <div className="frv-video-meta">
                         <span>{formatBytes(video.fileSizeBytes)}</span>
-                        <span>• {video.isPublished ? 'منشور للطلاب' : 'مخفي'}</span>
+                        <span>• {publishLabel(video)}</span>
                         <span>• {video.isPublic ? 'علني للكل' : 'للمشتركين فقط'}</span>
                       </div>
                       <div className="frv-card-actions">

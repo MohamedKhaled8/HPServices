@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { changeLibrary, toLibrary } from '../../../../api/_videoLibraryTypes.ts';
+import { adminView, changeLibrary, studentView, toLibrary } from '../../../../api/_videoLibraryTypes.ts';
 
 // The server file imports its neighbours by their built names, so its pure parts are taken from the text.
 const text = readFileSync('api/_bunny.ts', 'utf8');
@@ -39,5 +39,21 @@ describe('videos on Bunny', () => {
     const save = (driveFileId: string) => changeLibrary(from, 'saveVideo', { item, source: { driveFileId } }, 'now').sources.a;
     assert.equal(save('d').bunnyId, 'b');
     assert.equal(save('new').bunnyId, undefined);
+  });
+
+  it('a video uploaded straight to Bunny appears to students only when it can play', () => {
+    const item = { id: 'a', serviceId: '8', serviceKey: 'final_review', title: 'أ', createdAt: '2026-12-01' };
+    const bunnyId = 'ddcfa2aa-67c8-4aaa-8247-81edfcf62279';
+    const empty = toLibrary({});
+    const saved = changeLibrary(empty, 'saveVideo', { item, source: { bunnyId } }, 'now');
+    assert.equal(studentView(saved).items.length, 0);
+    assert.equal(adminView(saved).items[0].preparing, 'running');
+    const ready = toLibrary({ ...saved, sources: { a: { bunnyId, bunnyFile: 'play_480p.mp4' } } });
+    assert.equal(studentView(ready).items.length, 1);
+    assert.equal(adminView(ready).items[0].preparing, undefined);
+    const failed = toLibrary({ ...saved, sources: { a: { bunnyId, bunnyFailed: true } } });
+    assert.equal(studentView(failed).items.length, 0);
+    assert.equal(adminView(failed).items[0].preparing, 'failed');
+    assert.throws(() => changeLibrary(empty, 'saveVideo', { item, source: { bunnyId: 'x' } }, 'now'), /BAD_REQUEST/);
   });
 });

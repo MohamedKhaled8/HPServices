@@ -23,7 +23,7 @@ interface FinalReviewVideosSectionProps {
 const FinalReviewVideosSection: React.FC<FinalReviewVideosSectionProps> = ({ serviceId }) => {
   if (String(serviceId) !== FINAL_REVIEW_SERVICE_ID) return null;
 
-  const { videos, folders, isLoading, loadError, access, lockedMessage, studentWatermark } =
+  const { videos, folders, isLoading, loadError, access, isCheckingAccess, lockedMessage, studentWatermark } =
     useFinalReviewVideos({ serviceId: FINAL_REVIEW_SERVICE_ID });
 
   // Warm the exams index for every final-review folder as soon as the catalog is
@@ -108,7 +108,7 @@ const FinalReviewVideosSection: React.FC<FinalReviewVideosSectionProps> = ({ ser
         </div>
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '0.8rem', fontWeight: 600, color: access.isUnlocked ? '#047857' : '#9a3412', background: access.isUnlocked ? '#d1fae5' : '#ffedd5', padding: '4px 10px', borderRadius: '999px' }}>
           {access.isUnlocked ? <CheckCircle2 size={14} /> : <Lock size={14} />}
-          {access.isUnlocked ? 'مفعل لحسابك' : 'للمشتركين الموافق عليهم فقط'}
+          {access.isUnlocked ? 'مفعل لحسابك' : isCheckingAccess ? 'بنتأكد من اشتراكك...' : 'اشتراك واحد بيفتح كل الفيديوهات'}
         </span>
       </div>
 
@@ -136,6 +136,7 @@ const FinalReviewVideosSection: React.FC<FinalReviewVideosSectionProps> = ({ ser
                 key={video.id}
                 video={video}
                 isUnlocked={isVideoUnlocked}
+                isChecking={isCheckingAccess}
                 isPlaying={isVideoUnlocked && activeVideoId === video.id}
                 lockedMessage={lockedMessage}
                 studentWatermark={studentWatermark}

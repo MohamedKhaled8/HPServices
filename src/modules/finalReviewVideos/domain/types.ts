@@ -55,20 +55,23 @@ export interface FinalReviewVideoCatalogItem {
   order: number;
   isPublished: boolean;
   isPublic?: boolean;
+  /** Uploaded, but cannot play yet, or its file could not be converted. Only the dashboard is told. */
+  preparing?: 'running' | 'failed';
   createdAt: string;
   updatedAt: string;
   createdBy: string;
 }
 
 /**
- * Admin/server-only Drive source reference, kept beside the list and never sent to students.
+ * Admin/server-only place of the file: on Bunny, or on Google Drive when Bunny did not take it, kept beside the list and never sent to students.
  */
 export interface FinalReviewVideoSourceRecord {
   videoId: string;
   serviceId: FinalReviewServiceId;
   serviceKey: FinalReviewServiceKey;
-  driveFileId: string;
-  driveFolderId: string;
+  bunnyId?: string;
+  driveFileId?: string;
+  driveFolderId?: string;
   folderName: typeof FINAL_REVIEW_VIDEOS_FOLDER_NAME;
   driveWebViewLink?: string;
   createdAt: string;

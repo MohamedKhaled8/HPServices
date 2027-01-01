@@ -15,8 +15,8 @@ import { fetchFinalReviewSubscriptionFromServer } from '../infrastructure/videoA
 
 /** Last video list a student saw, so the page opens at once and still opens when the server is unavailable. */
 const CATALOG_STORAGE_KEY = 'hp_final_review_catalog_v1';
-const SUBSCRIPTION_STORAGE_PREFIX = 'hp_final_review_sub_v1_';
-const SUBSCRIPTION_RECHECK_MS = 10 * 60 * 1000;
+const SUBSCRIPTION_STORAGE_PREFIX = 'hp_final_review_sub_v2_';
+const SUBSCRIPTION_WAITS_MS = [0, 2_000, 6_000];
 
 function readSavedCatalog() {
   try {
@@ -52,7 +52,9 @@ export function useFinalReviewVideos(options?: {
   const [savedFolders, setSavedFolders] = useState<string[]>(saved?.folders ?? []);
   const [isLoading, setIsLoading] = useState<boolean>(!saved);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [serverConfirmedSubscription, setServerConfirmedSubscription] = useState(false);
+  // The student each answer is about, so it never counts for another account on the same device.
+  const [confirmedStudent, setConfirmedStudent] = useState('');
+  const [checkedStudent, setCheckedStudent] = useState('');
   const hasListRef = useRef(Boolean(saved));
 
   useEffect(
@@ -95,35 +97,44 @@ export function useFinalReviewVideos(options?: {
   useEffect(() => {
     if (!needsServerCheck || !studentId) return;
     const storageKey = `${SUBSCRIPTION_STORAGE_PREFIX}${studentId}`;
+    // One approval opens every video, so a "yes" is kept and the page opens at once next time.
+    // A "no" is never kept: the approval may come a minute later.
     try {
-      const cached = JSON.parse(sessionStorage.getItem(storageKey) || 'null') as { ok?: boolean; at?: number } | null;
-      if (cached && Date.now() - Number(cached.at || 0) < SUBSCRIPTION_RECHECK_MS) {
-        setServerConfirmedSubscription(Boolean(cached.ok));
-        return;
-      }
+      if (localStorage.getItem(storageKey) === 'yes') setConfirmedStudent(studentId);
     } catch {
-      // ignore a broken cache entry
+      // storage blocked: the server's answer is enough
     }
     let cancelled = false;
-    void fetchFinalReviewSubscriptionFromServer().then((ok) => {
-      // No answer is not a "no": keep nothing, so the next visit asks again.
-      if (cancelled || ok === null) return;
-      setServerConfirmedSubscription(ok);
+    void (async () => {
+      let ok: boolean | null = null;
+      for (const wait of SUBSCRIPTION_WAITS_MS) {
+        await new Promise((resolve) => setTimeout(resolve, wait));
+        if (cancelled) return;
+        ok = await fetchFinalReviewSubscriptionFromServer();
+        if (ok !== null) break;
+      }
+      if (cancelled) return;
+      setCheckedStudent(studentId);
+      if (ok === null) return;
+      setConfirmedStudent(ok ? studentId : '');
       try {
-        sessionStorage.setItem(storageKey, JSON.stringify({ ok, at: Date.now() }));
+        if (ok) localStorage.setItem(storageKey, 'yes');
+        else localStorage.removeItem(storageKey);
       } catch {
         // ignore storage errors
       }
-    });
+    })();
     return () => {
       cancelled = true;
     };
   }, [needsServerCheck, studentId]);
 
   const access = useMemo(
-    () => applyServerEntitlement(clientAccess, serverConfirmedSubscription),
-    [clientAccess, serverConfirmedSubscription]
+    () => applyServerEntitlement(clientAccess, Boolean(studentId) && confirmedStudent === studentId),
+    [clientAccess, confirmedStudent, studentId]
   );
+  // Until the answer comes, the page says it is checking instead of telling a subscriber to subscribe.
+  const isCheckingAccess = needsServerCheck && !access.isUnlocked && checkedStudent !== studentId;
 
   const videos = useMemo(() => {
     if (access.reason === 'wrong_service') return [];
@@ -155,6 +166,7 @@ export function useFinalReviewVideos(options?: {
     isLoading,
     loadError,
     access,
+    isCheckingAccess,
     lockedMessage,
     studentWatermark: student?.email || student?.fullNameArabic || student?.id || '',
   };

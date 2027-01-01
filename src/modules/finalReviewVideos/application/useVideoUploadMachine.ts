@@ -13,9 +13,9 @@ import type {
 } from '../domain/types.ts';
 import {
   defaultGoogleDriveVideoStorage,
-  type DriveUploadVideoResult,
   type IVideoCloudStorageProvider,
 } from '../infrastructure/googleDriveVideosStorage.ts';
+import { prepareBunnyUpload, type BunnyUpload } from '../infrastructure/bunnyVideosStorage.ts';
 import {
   defaultFinalReviewVideosRepository,
   type IFinalReviewVideosRepository,
@@ -55,12 +55,16 @@ export function useVideoUploadMachine(deps?: UseVideoUploadMachineDeps) {
   );
 
   const abortControllerRef = useRef<AbortController | null>(null);
-  // A file that is already on Drive but not in the list yet: trying again only saves it.
+  // A file part of the way to Bunny: trying again continues it.
+  const bunnyRef = useRef<{ videoId: string; upload: BunnyUpload } | null>(null);
+  // A file that is already uploaded but not in the list yet: trying again only saves it.
   const uploadedRef = useRef<{
     file: File;
     videoId: string;
     createdAt: string;
-    result: DriveUploadVideoResult;
+    fileName: string;
+    mimeType: string;
+    source: Pick<FinalReviewVideoSourceRecord, 'bunnyId' | 'driveFileId' | 'driveFolderId' | 'driveWebViewLink'>;
   } | null>(null);
   const stateRef = useRef(state);
   stateRef.current = state;
@@ -89,6 +93,8 @@ export function useVideoUploadMachine(deps?: UseVideoUploadMachineDeps) {
   const resetUpload = useCallback(() => {
     abortControllerRef.current?.abort();
     abortControllerRef.current = null;
+    bunnyRef.current = null;
+    uploadedRef.current = null;
     dispatch({ type: 'RESET' });
   }, []);
 
@@ -144,6 +150,35 @@ export function useVideoUploadMachine(deps?: UseVideoUploadMachineDeps) {
       try {
         if (uploadedRef.current?.file !== file) {
           dispatch({ type: 'START_CHECKING_FOLDER', totalBytes: file.size });
+          if (bunnyRef.current?.upload.file !== file) {
+            const videoId = generateVideoId();
+            const upload = await prepareBunnyUpload(file, videoId, title);
+            bunnyRef.current = upload && { videoId, upload };
+          }
+        }
+
+        if (uploadedRef.current?.file !== file && bunnyRef.current) {
+          const { videoId, upload } = bunnyRef.current;
+          dispatch({ type: 'START_UPLOADING' });
+          await upload.send(controller.signal, (bytesUploaded, totalBytes) =>
+            dispatch({
+              type: 'UPLOAD_PROGRESS',
+              bytesUploaded,
+              totalBytes,
+              progress: Math.min(99, Math.round((bytesUploaded / totalBytes) * 100)),
+            })
+          );
+          bunnyRef.current = null;
+          uploadedRef.current = {
+            file,
+            videoId,
+            createdAt: new Date().toISOString(),
+            fileName: file.name,
+            mimeType: file.type || 'video/mp4',
+            source: { bunnyId: upload.bunnyId },
+          };
+        } else if (uploadedRef.current?.file !== file) {
+          // Bunny did not take it, so the upload still works: to Google Drive, as before.
           const folderId =
             current.folderId || (await storage.ensureVideosFolder(undefined, controller.signal));
           dispatch({ type: 'FOLDER_RESOLVED', folderId });
@@ -165,11 +200,19 @@ export function useVideoUploadMachine(deps?: UseVideoUploadMachineDeps) {
             file,
             videoId: generateVideoId(),
             createdAt: new Date().toISOString(),
-            result,
+            fileName: result.fileName,
+            mimeType: result.mimeType,
+            source: {
+              driveFileId: result.driveFileId,
+              driveFolderId: result.driveFolderId,
+              ...(result.driveWebViewLink ? { driveWebViewLink: result.driveWebViewLink } : {}),
+            },
           };
         }
 
-        const { videoId, createdAt: nowIso, result: uploadResult } = uploadedRef.current;
+        const uploaded = uploadedRef.current;
+        if (!uploaded) throw new Error('تعذر إكمال رفع الفيديو. أعد المحاولة.');
+        const { videoId, createdAt: nowIso } = uploaded;
         dispatch({ type: 'START_SAVING_DB' });
 
         const catalogItem: FinalReviewVideoCatalogItem = {
@@ -178,9 +221,9 @@ export function useVideoUploadMachine(deps?: UseVideoUploadMachineDeps) {
           serviceKey: FINAL_REVIEW_SERVICE_KEY,
           title,
           description: draft.description.trim(),
-          fileName: uploadResult.fileName,
-          mimeType: uploadResult.mimeType,
-          fileSizeBytes: uploadResult.fileSizeBytes,
+          fileName: uploaded.fileName,
+          mimeType: uploaded.mimeType,
+          fileSizeBytes: file.size,
           ...(typeof draft.durationSeconds === 'number'
             ? { durationSeconds: draft.durationSeconds }
             : {}),
@@ -198,12 +241,8 @@ export function useVideoUploadMachine(deps?: UseVideoUploadMachineDeps) {
           videoId,
           serviceId: FINAL_REVIEW_SERVICE_ID,
           serviceKey: FINAL_REVIEW_SERVICE_KEY,
-          driveFileId: uploadResult.driveFileId,
-          driveFolderId: uploadResult.driveFolderId,
+          ...uploaded.source,
           folderName: FINAL_REVIEW_VIDEOS_FOLDER_NAME,
-          ...(uploadResult.driveWebViewLink
-            ? { driveWebViewLink: uploadResult.driveWebViewLink }
-            : {}),
           createdAt: nowIso,
           updatedAt: nowIso,
           createdBy: adminEmail,
@@ -214,6 +253,7 @@ export function useVideoUploadMachine(deps?: UseVideoUploadMachineDeps) {
         dispatch({ type: 'SUCCEED', video: catalogItem });
       } catch (err) {
         const kind = classifyUploadFailure(err);
+        if (kind === 'auth') bunnyRef.current = null;
         const opErr = err instanceof VideoUploadOperationError ? err : null;
         const message =
           (err as Error)?.message ||

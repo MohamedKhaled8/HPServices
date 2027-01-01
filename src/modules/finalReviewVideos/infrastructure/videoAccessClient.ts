@@ -32,6 +32,14 @@ async function postAccessAction<T>(body: Record<string, unknown>): Promise<T | n
   }
 }
 
+/** Admin only. Permission to send one file straight to Bunny, or null when Bunny is not available. */
+export const requestBunnyUpload = (videoId: string, title: string) =>
+  postAccessAction<{ bunnyId: string; libraryId: string; expires: number; signature: string }>({
+    action: 'bunnyUpload',
+    videoId,
+    title,
+  });
+
 const LIBRARY_WAITS_MS = [800, 2500];
 
 /**

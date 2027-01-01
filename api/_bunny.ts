@@ -1,7 +1,7 @@
 /**
- * Copies of the subscriber videos on Bunny Stream, converted there to a format every phone plays.
- * The original stays on Google Drive. Without the settings, before a copy is ready, or when Bunny does
- * not answer (the credit ended, for example), every play uses the older ways.
+ * The subscriber videos on Bunny Stream, converted there to a format every phone plays. New videos are
+ * uploaded straight to it. Older ones also have an original on Google Drive: when Bunny does not answer
+ * (the credit ended, for example), those play the older ways.
  */
 import crypto from 'crypto';
 import { videoPermission } from './_googleVideo.js';
@@ -18,6 +18,7 @@ const HOUR_MS = 60 * 60 * 1000;
 const CHECK_EVERY_MS = 20_000;
 const ANSWER_FRESH_MS = 60_000;
 const FINISHED = 4;
+const FAILED = [5, 6];
 const GUID_RE = /^[0-9a-f-]{36}$/i;
 
 interface BunnyVideo {
@@ -93,7 +94,7 @@ async function findCopy(videoId: string, source: VideoSource): Promise<BunnyVide
 }
 
 /** Remembers something about a video's copy, unless its file was changed or removed meanwhile. */
-const remember = (videoId: string, driveFileId: string, facts: Record<string, unknown>) =>
+const remember = (videoId: string, driveFileId: string | undefined, facts: Record<string, unknown>) =>
   editVideoLibrary((library) => {
     const source = library.sources[videoId];
     if (source?.driveFileId !== driveFileId) return library;
@@ -119,12 +120,16 @@ async function moveOn(library: VideoLibrary, videoId: string, prepare: (driveFil
   const copy = await findCopy(videoId, source);
   if (copy) {
     const file = readyFile(copy);
+    if (FAILED.includes(copy.status ?? 0) && !driveFileId) {
+      await remember(videoId, driveFileId, { bunnyFailed: true });
+      return;
+    }
     if (file || copy.guid !== source.bunnyId) {
       await remember(videoId, driveFileId, { bunnyId: copy.guid, ...(file ? { bunnyFile: file } : {}) });
     }
     return;
   }
-  if (!mayAskAgain(source, Date.now())) return;
+  if (!driveFileId || !mayAskAgain(source, Date.now())) return;
   await prepare(driveFileId);
   if (!(await claim(videoId, driveFileId))) return;
   const title = library.items.find((item) => item.id === videoId)?.title ?? '';
@@ -160,7 +165,7 @@ export function syncBunny(
 ): void {
   if (!API_KEY || (!only && Date.now() - lastSyncAt < CHECK_EVERY_MS)) return;
   const waiting = Object.keys(library.sources).filter(
-    (id) => !library.sources[id].bunnyFile && (!only || id === only) && library.items.some((item) => item.id === id)
+    (id) => !library.sources[id].bunnyFile && !library.sources[id].bunnyFailed && (!only || id === only) && library.items.some((item) => item.id === id)
   );
   if (waiting.length === 0) return;
   lastSyncAt = Date.now();
@@ -171,6 +176,25 @@ export function syncBunny(
       console.warn('[bunny]', videoId, err instanceof Error ? err.message : String(err))
     )
   );
+}
+
+export interface BunnyUploadTicket {
+  bunnyId: string;
+  libraryId: string;
+  expires: number;
+  signature: string;
+}
+
+/** Lets an admin's browser send one file straight to Bunny, for a day. The key itself never leaves the server. */
+export async function createBunnyUpload(videoId: string, title: string): Promise<BunnyUploadTicket> {
+  if (!API_KEY) throw new Error('Bunny is not set up');
+  const { guid } = await askBunny<BunnyVideo>('', {
+    method: 'POST',
+    body: JSON.stringify({ title: `${title} [${videoId}]` }),
+  });
+  const expires = Math.floor(Date.now() / 1000) + 24 * 60 * 60;
+  const signature = crypto.createHash('sha256').update(`${LIBRARY_ID}${API_KEY}${expires}${guid}`).digest('hex');
+  return { bunnyId: guid, libraryId: LIBRARY_ID, expires, signature };
 }
 
 /** After a video is deleted from the dashboard, its copy stops costing money. */

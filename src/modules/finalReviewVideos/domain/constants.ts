@@ -9,7 +9,7 @@ export const FINAL_REVIEW_SERVICE_NAME_AR = 'المراجعة النهائية' 
 export const FINAL_REVIEW_VIDEOS_FOLDER_NAME = 'فيديوز' as const;
 
 export const FINAL_REVIEW_LOCKED_MESSAGE =
-  'للمشتركين فقط — اشترك في خدمة المراجعة النهائية وانتظر الموافقة لفتح الفيديو' as const;
+  'اشترك مرة واحدة في المراجعة النهائية، وبعد الموافقة كل الفيديوهات هتفتح لك، القديم والجديد' as const;
 
 export const FINAL_REVIEW_AWAITING_APPROVAL_MESSAGE =
   'طلبك قيد المراجعة — سيتم فتح الفيديو تلقائياً فور موافقة الإدارة على اشتراكك في المراجعة النهائية' as const;

@@ -358,7 +358,11 @@ const ProtectedVideoPlayer: React.FC<ProtectedVideoPlayerProps> = ({
           onLoadedMetadata={(e) => {
             stopWaitWatch();
             const resume = resumeRef.current;
-            if (!resume) return;
+            if (!resume) {
+              // The viewer already pressed play to open the player. A phone that refuses shows its own button.
+              void e.currentTarget.play().catch(() => {});
+              return;
+            }
             resumeRef.current = null;
             e.currentTarget.currentTime = resume.time;
             e.currentTarget.playbackRate = resume.speed;

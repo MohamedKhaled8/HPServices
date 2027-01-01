@@ -710,6 +710,8 @@ article.frv-video-card.frv-video-card--active {
 .frv-videos-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  /* The open video takes a full row; the next cards fill the gap it leaves. */
+  grid-auto-flow: dense;
   gap: 1.25rem;
   width: 100%;
 }

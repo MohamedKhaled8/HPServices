@@ -16,9 +16,9 @@ export interface VideoItem {
   [key: string]: unknown;
 }
 
-/** Where a video's file is on Google Drive. Never sent to students. */
+/** Where a video's file is: on Google Drive, on Bunny, or both. Never sent to students. */
 export interface VideoSource {
-  driveFileId: string;
+  driveFileId?: string;
   [key: string]: unknown;
 }
 
@@ -32,6 +32,9 @@ const clean = (value: unknown): string => String(value ?? '').trim();
 const isObject = (value: unknown): value is Record<string, unknown> =>
   Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 const uniqueNames = (names: unknown[]): string[] => Array.from(new Set(names.map(clean).filter(Boolean)));
+
+const hasFile = (source: Record<string, unknown>): boolean =>
+  clean(source.driveFileId) !== '' || /^[0-9a-f-]{36}$/i.test(clean(source.bunnyId));
 
 const isVideoItem = (value: unknown): value is VideoItem =>
   isObject(value) && clean(value.id) !== '' && String(value.serviceId) === FINAL_REVIEW_SERVICE_ID;
@@ -47,17 +50,29 @@ export function toLibrary(data: unknown): VideoLibrary {
     items: (Array.isArray(raw.items) ? raw.items : []).filter(isVideoItem).sort(byOrder),
     folders: uniqueNames(Array.isArray(raw.folders) ? raw.folders : []),
     sources: Object.fromEntries(
-      Object.entries(sources).filter((entry): entry is [string, VideoSource] => isObject(entry[1]) && clean(entry[1].driveFileId) !== '')
+      Object.entries(sources).filter((entry): entry is [string, VideoSource] => isObject(entry[1]) && hasFile(entry[1]))
     ),
   };
 }
 
-/** What the dashboard sees: every video, without the Drive file ids. */
-export const adminView = ({ items, folders }: VideoLibrary) => ({ items, folders });
+/** Uploaded straight to Bunny, which is still converting it: there is nothing to play yet. */
+const isPreparing = ({ sources }: VideoLibrary, id: string): boolean =>
+  Boolean(sources[id] && !sources[id].driveFileId && !sources[id].bunnyFile);
 
-export const studentView = ({ items, folders }: VideoLibrary) => ({
-  items: items.filter((item) => item.isPublished !== false),
-  folders,
+/** What the dashboard sees: every video, without the file ids. */
+export const adminView = (library: VideoLibrary) => ({
+  items: library.items.map((item) =>
+    isPreparing(library, item.id)
+      ? { ...item, preparing: library.sources[item.id].bunnyFailed ? 'failed' : 'running' }
+      : item
+  ),
+  folders: library.folders,
+});
+
+/** A video appears to students by itself once it can play. */
+export const studentView = (library: VideoLibrary) => ({
+  items: library.items.filter((item) => item.isPublished !== false && !isPreparing(library, item.id)),
+  folders: library.folders,
 });
 
 type Action = Record<string, unknown>;
@@ -70,10 +85,10 @@ function saveVideo(library: VideoLibrary, body: Action): VideoLibrary {
   const { item, source } = body;
   if (!isVideoItem(item) || item.serviceKey !== FINAL_REVIEW_SERVICE_KEY) return bad('بيانات الفيديو غير مكتملة.');
   if (!clean(item.title)) return bad('يرجى إدخال عنوان الفيديو.');
-  if (!isObject(source) || !clean(source.driveFileId)) return bad('ملف الفيديو غير معروف على Google Drive.');
+  if (!isObject(source) || !hasFile(source)) return bad('ملف الفيديو غير معروف.');
   // Saved again after a cut connection: what is already known about the same file stays.
   const known = library.sources[item.id];
-  const kept = known?.driveFileId === source.driveFileId ? known : {};
+  const kept = known?.driveFileId === source.driveFileId && (!source.bunnyId || known?.bunnyId === source.bunnyId) ? known : {};
   return {
     ...library,
     items: [item, ...library.items.filter((other) => other.id !== item.id)],

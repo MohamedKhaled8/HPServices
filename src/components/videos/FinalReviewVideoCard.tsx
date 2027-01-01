@@ -1,4 +1,4 @@
-import React, { Suspense } from 'react';
+import React, { Suspense, useEffect, useRef } from 'react';
 import { Lock, Play, Loader2, Globe } from 'lucide-react';
 import type { FinalReviewVideoCatalogItem } from '../../modules/finalReviewVideos/domain/types';
 
@@ -7,6 +7,7 @@ const ProtectedVideoPlayer = React.lazy(() => import('./ProtectedVideoPlayer'));
 interface FinalReviewVideoCardProps {
   video: FinalReviewVideoCatalogItem;
   isUnlocked: boolean;
+  isChecking: boolean;
   isPlaying: boolean;
   lockedMessage: string;
   studentWatermark: string;
@@ -23,13 +24,20 @@ function formatBytes(bytes: number): string {
 export const FinalReviewVideoCard: React.FC<FinalReviewVideoCardProps> = ({
   video,
   isUnlocked,
+  isChecking,
   isPlaying,
   lockedMessage,
   studentWatermark,
   onPlay,
 }) => {
+  const cardRef = useRef<HTMLElement>(null);
+  // The open card grows to a full row, often below the screen.
+  useEffect(() => {
+    if (isPlaying) cardRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  }, [isPlaying]);
+
   return (
-    <article className={`frv-video-card ${isPlaying ? 'frv-video-card--active' : ''}`}>
+    <article ref={cardRef} style={{ scrollMarginTop: '16px' }} className={`frv-video-card ${isPlaying ? 'frv-video-card--active' : ''}`}>
       <div className="frv-video-stage">
         {isPlaying ? (
           <Suspense
@@ -62,9 +70,9 @@ export const FinalReviewVideoCard: React.FC<FinalReviewVideoCardProps> = ({
             ) : (
               <div className="frv-blur-gate" role="status" aria-live="polite">
                 <div className="frv-blur-gate-icon">
-                  <Lock size={20} />
+                  {isChecking ? <Loader2 className="animate-spin" size={20} /> : <Lock size={20} />}
                 </div>
-                <p className="frv-blur-gate-text">{lockedMessage}</p>
+                <p className="frv-blur-gate-text">{isChecking ? 'بنتأكد من اشتراكك...' : lockedMessage}</p>
               </div>
             )}
           </>

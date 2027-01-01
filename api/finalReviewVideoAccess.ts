@@ -4,7 +4,7 @@ import { verifyExamUser, type VerifiedExamUser } from './_examsAuth.js';
 import { copyReader, siteCopy, siteMode, siteReader, type SiteReader } from './_siteDatabase.js';
 import { isEnough, planRepair, type Entitlement, type SavedEntitlement } from './_videoApproval.js';
 import { changeVideoLibrary, readVideoLibrary } from './_videoLibrary.js';
-import { bunnyStreamUrl, deleteBunnyCopy, isBunnyFor, syncBunny } from './_bunny.js';
+import { bunnyStreamUrl, createBunnyUpload, deleteBunnyCopy, isBunnyFor, syncBunny } from './_bunny.js';
 import { videoStreamUrl } from './_videoTraffic.js';
 import { canBrowserAskGoogle, canSiteSendFile, shareWithSite } from './finalReviewVideoStream.js';
 import { adminView, isLibraryChange, studentView } from './_videoLibraryTypes.js';
@@ -199,7 +199,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
     if (action === 'status') return await handleStatusAction(req, res);
     if (action === 'syncEntitlements') return await handleSyncEntitlementsAction(req, body, res);
-    if (action === 'library' || isLibraryChange(action)) return await handleLibraryAction(action, req, res);
+    if (action === 'library' || action === 'bunnyUpload' || isLibraryChange(action)) return await handleLibraryAction(action, req, res);
 
     const videoId = sanitizeText(body.videoId, 128);
     const serviceId = sanitizeText(body.serviceId, 32);
@@ -260,8 +260,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     const source = library.sources[videoId];
-    const driveFileId = source?.driveFileId;
-    if (!driveFileId) {
+    if (!source) {
       return res.status(404).json({
         authorized: false,
         reason: 'تعذر العثور على مصدر الفيديو.',
@@ -271,10 +270,21 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const uid = user?.uid || 'public';
     const exp = Date.now() + STREAM_TOKEN_TTL_MS;
     const watermarkLabel = sanitizeText(user?.email || uid.slice(0, 8), 80);
-    // `direct` is asked for after a break, so the video then comes from somewhere else.
-    const bunnyUrl = body.direct !== true && isBunnyFor(isAdminViewer) ? await bunnyStreamUrl(source, exp) : null;
+    const { driveFileId } = source;
+    // `direct` is asked for after a break, so the video then comes from somewhere else, if it is anywhere else.
+    const mayUseBunny = !driveFileId || (body.direct !== true && isBunnyFor(isAdminViewer));
+    const bunnyUrl = mayUseBunny ? await bunnyStreamUrl(source, exp) : null;
     if (bunnyUrl) {
       return res.status(200).json({ authorized: true, streamUrl: bunnyUrl, expiresAt: exp, watermarkText: watermarkLabel });
+    }
+
+    if (!driveFileId) {
+      return res.status(503).json({
+        authorized: false,
+        reason: source.bunnyFile
+          ? 'تعذر تشغيل الفيديو الآن، جرّب مرة أخرى بعد لحظات.'
+          : 'الفيديو لسه بيتجهز، جرّب بعد دقايق.',
+      });
     }
 
     const ticket = { uid, videoId, serviceId: FINAL_REVIEW_SERVICE_ID, driveFileId, exp };
@@ -321,11 +331,15 @@ async function handleLibraryAction(action: string, req: VercelRequest, res: Verc
       syncBunny(library, shareWithSite);
       return res.status(200).json(adminView(library));
     }
+    if (action === 'bunnyUpload') {
+      const { videoId, title } = (req.body || {}) as { videoId?: unknown; title?: unknown };
+      return res.status(200).json(await createBunnyUpload(sanitizeText(videoId, 128), sanitizeText(title, 200)));
+    }
     const { before, after } = await changeVideoLibrary(action, (req.body || {}) as Record<string, unknown>);
     const removed = action === 'deleteVideo' ? before.sources[String(req.body?.videoId || '').trim()] : undefined;
     if (removed) await deleteBunnyCopy(removed);
     if (action === 'saveVideo') syncBunny(after, shareWithSite, String((req.body?.item as { id?: unknown })?.id ?? ''));
-    return res.status(200).json({ ...adminView(after), ...(removed ? { driveFileId: removed.driveFileId } : {}) });
+    return res.status(200).json({ ...adminView(after), ...(removed?.driveFileId ? { driveFileId: removed.driveFileId } : {}) });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     const known = message.match(/^(BAD_REQUEST|UNAUTHORIZED|FORBIDDEN): (.*)$/s);
