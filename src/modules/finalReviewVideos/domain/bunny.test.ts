@@ -10,10 +10,10 @@ const take = (name: string) => {
   const from = text.indexOf(`export function ${name}(`);
   return text.slice(from, text.indexOf('\n}\n', from) + 2).replace(/^export /, '');
 };
-const js = `${take('signBunnyUrl')}\n${take('readyFile')}`
+const js = `${take('signBunnyUrl')}\n${take('readyHeights')}`
   .replace('(host: string, path: string, expires: number, key: string): string', '(host, path, expires, key)')
-  .replace('(video: BunnyVideo): string | null', '(video)');
-const { signBunnyUrl, readyFile } = new Function('crypto', 'FINISHED', `${js}; return { signBunnyUrl, readyFile };`)(crypto, 4);
+  .replace('(video: BunnyVideo): number[]', '(video)');
+const { signBunnyUrl, readyHeights } = new Function('crypto', 'FINISHED', `${js}; return { signBunnyUrl, readyHeights };`)(crypto, 4);
 
 describe('videos on Bunny', () => {
   it('signs the file and the end time as Bunny asks', () => {
@@ -26,11 +26,11 @@ describe('videos on Bunny', () => {
   });
 
   it('uses a copy only when it is finished and has a plain file', () => {
-    const done = { guid: 'g', status: 4, hasMP4Fallback: true, availableResolutions: '240p,480p' };
-    assert.equal(readyFile(done), 'play_480p.mp4');
-    assert.equal(readyFile({ ...done, status: 3 }), null);
-    assert.equal(readyFile({ ...done, hasMP4Fallback: false }), null);
-    assert.equal(readyFile({ ...done, availableResolutions: null }), null);
+    const done = { guid: 'g', status: 4, hasMP4Fallback: true, availableResolutions: '480p,240p' };
+    assert.deepEqual(readyHeights(done), [240, 480]);
+    assert.deepEqual(readyHeights({ ...done, status: 3 }), []);
+    assert.deepEqual(readyHeights({ ...done, hasMP4Fallback: false }), []);
+    assert.deepEqual(readyHeights({ ...done, availableResolutions: null }), []);
   });
 
   it('saving the same file again keeps its copy, and a new file drops it', () => {

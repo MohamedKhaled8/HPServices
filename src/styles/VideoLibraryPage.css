@@ -1,0 +1,664 @@
+/* The students' videos page: subjects, then one subject with its player and list. */
+.vl-page {
+  min-height: 100vh;
+  padding-bottom: 72px;
+  background: #f8fafc;
+  color: #0f172a;
+  direction: rtl;
+}
+
+.vl-top,
+.vl {
+  width: min(100% - 40px, 1200px);
+  margin-inline: auto;
+}
+
+.vl-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding-block: 32px 28px;
+}
+
+.vl-top h1 {
+  margin: 0;
+  font-size: clamp(1.375rem, 1.1rem + 1.2vw, 1.875rem);
+  font-weight: 800;
+  line-height: 1.4;
+  text-wrap: balance;
+}
+
+.vl-top p {
+  margin: 4px 0 0;
+  color: #475569;
+  font-size: 0.9375rem;
+}
+
+.vl-page button {
+  font: inherit;
+  cursor: pointer;
+}
+
+.vl-page button:focus-visible {
+  outline: 3px solid #fb923c;
+  outline-offset: 2px;
+}
+
+.vl-home,
+.vl-back,
+.vl-next {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex: none;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  background: #fff;
+  color: #1e293b;
+  font-size: 0.9375rem !important;
+  font-weight: 600 !important;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.vl-home:hover,
+.vl-back:hover,
+.vl-next:hover {
+  border-color: #94a3b8;
+  background: #f1f5f9;
+}
+
+.vl-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  margin-bottom: 20px;
+}
+
+.vl-head h2 {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+
+.vl-head > :last-child:not(h2):not(.vl-back) {
+  margin-inline-start: auto;
+}
+
+/* The exams button is at the left edge here, so its menu opens towards the middle. */
+.vl-head .exams-dropdown-menu {
+  right: auto;
+  left: 0;
+}
+
+.vl-back {
+  width: 44px;
+  padding: 0;
+}
+
+.vl-active {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #047857;
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+
+.vl-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 24px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: #ffedd5;
+  color: #7c2d12;
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.vl-notice > span {
+  flex: 1 1 220px;
+}
+
+.vl-notice button {
+  min-height: 44px;
+  padding: 0 24px;
+  border: 0;
+  border-radius: 10px;
+  background: #c2410c;
+  color: #fff;
+  font-weight: 700;
+}
+
+.vl-notice button:hover {
+  background: #9a3412;
+}
+
+/* A picture from a video */
+.vl-cover {
+  position: relative;
+  display: block;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  background: #1e293b;
+}
+
+.vl-cover img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.vl-cover-empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #94a3b8;
+}
+
+.vl-chip {
+  position: absolute;
+  bottom: 8px;
+  left: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 7px;
+  border-radius: 6px;
+  background: rgba(2, 6, 23, 0.82);
+  color: #fff;
+  font-size: 0.75rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.vl-chip--done {
+  background: #047857;
+}
+
+.vl-cover-progress,
+.vl-folder-line {
+  display: block;
+  height: 4px;
+  overflow: hidden;
+}
+
+.vl-cover-progress {
+  position: absolute;
+  inset: auto 0 0;
+  background: rgba(2, 6, 23, 0.35);
+  /* Fills from the left, like the player's own bar. */
+  direction: ltr;
+}
+
+.vl-cover-progress > span,
+.vl-folder-line > span {
+  display: block;
+  height: 100%;
+  background: #f97316;
+}
+
+/* Continue watching */
+.vl-continue {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  width: 100%;
+  margin-bottom: 28px;
+  padding: 12px;
+  border: 0;
+  border-radius: 16px;
+  background: #0f172a;
+  color: #f8fafc;
+  text-align: start;
+  transition: background-color 0.15s ease;
+}
+
+.vl-continue:hover {
+  background: #1e293b;
+}
+
+.vl-continue .vl-cover {
+  flex: none;
+  width: clamp(112px, 24%, 220px);
+  border-radius: 10px;
+}
+
+.vl-continue-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.vl-continue-text small {
+  color: #fdba74;
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+
+.vl-continue-text strong {
+  font-size: 1.0625rem;
+  font-weight: 700;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.vl-continue-text > span {
+  color: #cbd5e1;
+  font-size: 0.875rem;
+}
+
+.vl-continue-play {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 52px;
+  height: 52px;
+  margin-inline: 4px 12px;
+  border-radius: 50%;
+  background: #ea580c;
+  color: #fff;
+}
+
+/* Subjects */
+.vl-folders {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 264px), 1fr));
+  gap: 24px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.vl-folders > li {
+  display: flex;
+}
+
+.vl-folder {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid #e2e8f0;
+  border-radius: 16px;
+  background: #fff;
+  color: inherit;
+  text-align: start;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.vl-folder:hover {
+  border-color: #fb923c;
+  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.08);
+}
+
+.vl-folder .vl-cover {
+  width: 100%;
+}
+
+.vl-folder-text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  padding: 14px 16px 16px;
+}
+
+.vl-folder-text strong {
+  font-size: 1.0625rem;
+  font-weight: 700;
+  line-height: 1.5;
+}
+
+.vl-folder-text > span {
+  color: #475569;
+  font-size: 0.875rem;
+}
+
+.vl-folder-done {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 6px;
+}
+
+.vl-folder-line {
+  flex: 1;
+  border-radius: 4px;
+  background: #e2e8f0;
+}
+
+.vl-folder--loading {
+  min-height: 250px;
+  background: #e2e8f0;
+  animation: vl-wait 1.4s ease-in-out infinite alternate;
+}
+
+@keyframes vl-wait {
+  to {
+    opacity: 0.5;
+  }
+}
+
+/* One subject */
+.vl-watch {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 360px;
+  align-items: start;
+  gap: 24px;
+}
+
+.vl-stage {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: 16px;
+  background: #020617;
+  scroll-margin-top: 12px;
+}
+
+.vl-stage-note {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  height: 100%;
+  padding: 20px;
+  color: #e2e8f0;
+  font-size: 0.9375rem;
+  text-align: center;
+}
+
+.vl-poster {
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.vl-poster .vl-cover {
+  height: 100%;
+}
+
+.vl-poster-play {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(2, 6, 23, 0.34);
+  color: #fff;
+}
+
+.vl-poster-play svg {
+  box-sizing: content-box;
+  padding: 22px;
+  border-radius: 50%;
+  background: #ea580c;
+  transition: background-color 0.15s ease;
+}
+
+.vl-poster:hover .vl-poster-play svg {
+  background: #c2410c;
+}
+
+.vl-about {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding-top: 16px;
+}
+
+.vl-about h3 {
+  margin: 0;
+  font-size: 1.1875rem;
+  font-weight: 700;
+  line-height: 1.6;
+}
+
+.vl-about p {
+  margin: 4px 0 0;
+  color: #475569;
+  font-size: 0.9375rem;
+  line-height: 1.7;
+}
+
+.vl-next--now {
+  border-color: #c2410c;
+  background: #c2410c;
+  color: #fff;
+}
+
+.vl-next--now:hover {
+  border-color: #9a3412;
+  background: #9a3412;
+}
+
+.vl-flip {
+  transform: scaleX(-1);
+}
+
+.vl-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: min(78vh, 720px);
+  margin: 0;
+  padding: 8px;
+  overflow-y: auto;
+  border: 1px solid #e2e8f0;
+  border-radius: 16px;
+  background: #fff;
+  list-style: none;
+}
+
+.vl-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 8px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  text-align: start;
+  transition: background-color 0.15s ease;
+}
+
+.vl-item:hover {
+  background: #f1f5f9;
+}
+
+.vl-item--current {
+  background: #ffedd5;
+}
+
+.vl-item .vl-cover {
+  flex: none;
+  width: 124px;
+  border-radius: 8px;
+}
+
+.vl-item .vl-chip {
+  bottom: 6px;
+  left: 6px;
+  padding-inline: 5px;
+  font-size: 0.6875rem;
+}
+
+.vl-item-lock {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(2, 6, 23, 0.55);
+  color: #fff;
+}
+
+.vl-item-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.vl-item-text strong {
+  font-size: 0.9063rem;
+  font-weight: 700;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.vl-item-text > span {
+  color: #475569;
+  font-size: 0.8125rem;
+}
+
+.vl-item--current .vl-item-text > span {
+  color: #9a3412;
+  font-weight: 600;
+}
+
+.vl-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 64px 20px;
+  border-radius: 16px;
+  background: #fff;
+  color: #475569;
+  text-align: center;
+}
+
+.vl-empty h2 {
+  margin: 8px 0 0;
+  color: #0f172a;
+  font-size: 1.125rem;
+}
+
+.vl-empty p {
+  margin: 0;
+}
+
+@media (max-width: 960px) {
+  .vl-watch {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .vl-list {
+    max-height: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .vl-top,
+  .vl {
+    width: min(100% - 32px, 1200px);
+  }
+
+  .vl-top {
+    padding-block: 20px;
+  }
+
+  .vl-folders {
+    gap: 12px;
+  }
+
+  /* The picture beside the name, so more subjects fit on the screen. */
+  .vl-folder {
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .vl-folder .vl-cover {
+    flex: none;
+    width: 38%;
+    margin: 10px;
+    border-radius: 10px;
+  }
+
+  .vl-folder-text {
+    padding: 12px 4px 12px 14px;
+  }
+
+  .vl-folder--loading {
+    min-height: 100px;
+  }
+
+  .vl-continue {
+    gap: 12px;
+    padding: 10px;
+    margin-bottom: 20px;
+  }
+
+  .vl-continue-play {
+    width: 44px;
+    height: 44px;
+    margin-inline: 0 4px;
+  }
+
+  /* Inside a subject the video comes first; its name and the back button are enough. */
+  .vl-page:has(.vl-watch) .vl-top {
+    display: none;
+  }
+
+  .vl-page:has(.vl-watch) .vl {
+    padding-top: 16px;
+  }
+
+  /* The video uses the whole width of a phone. */
+  .vl-stage {
+    margin-inline: -16px;
+    border-radius: 0;
+  }
+
+  .vl-about {
+    flex-direction: column;
+  }
+
+  .vl-next {
+    width: 100%;
+  }
+
+  .vl-list {
+    padding: 6px;
+  }
+
+  .vl-item .vl-cover {
+    width: 112px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vl-folder--loading {
+    animation: none;
+  }
+}
+
+@media print {
+  .vl {
+    display: none !important;
+  }
+}

@@ -30,6 +30,8 @@ export interface IFinalReviewVideosRepository {
 
 const REFRESH_MS = 2 * 60 * 1000;
 const MIN_GAP_MS = 20 * 1000;
+/** While a new video is being converted, the dashboard asks more often, so students get it as soon as it is ready. */
+const PREPARING_REFRESH_MS = 25 * 1000;
 
 /**
  * The video list, kept by the site's server in Supabase. Firestore is not involved, so its daily
@@ -47,8 +49,11 @@ class ServerFinalReviewVideosRepository implements IFinalReviewVideosRepository 
     let askedAt = 0;
     // An answer that was already on its way when the dashboard changed the list is out of date.
     let updates = 0;
+    let soon: ReturnType<typeof setTimeout> | undefined;
     const receive = (library: FinalReviewCatalogSnapshot) => {
       updates += 1;
+      clearTimeout(soon);
+      if (library.items.some((item) => item.preparing === 'running')) soon = setTimeout(refresh, PREPARING_REFRESH_MS);
       onUpdate(library);
     };
     const refresh = async () => {
@@ -72,6 +77,7 @@ class ServerFinalReviewVideosRepository implements IFinalReviewVideosRepository 
     return () => {
       stopped = true;
       clearInterval(timer);
+      clearTimeout(soon);
       this.adminListeners.delete(receive);
       document.removeEventListener('visibilitychange', refresh);
       window.removeEventListener('online', refresh);

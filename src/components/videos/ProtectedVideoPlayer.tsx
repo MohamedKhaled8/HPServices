@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertCircle, Loader2, Maximize2, Minimize2, ShieldAlert } from 'lucide-react';
 import {
   isFromBunny,
@@ -8,11 +8,27 @@ import {
   secondServerOf,
 } from '../../modules/finalReviewVideos/infrastructure/videoAccessClient';
 import { getStaticPublicDriveId } from '../../modules/finalReviewVideos/domain/staticPublicVideos';
+import { formatTime, pickQuality, resumeTime } from '../../modules/finalReviewVideos/domain/watching';
+import type { QualityChoice } from '../../modules/finalReviewVideos/domain/watching';
+import type { VideoPlaybackAuthorization, VideoQuality } from '../../modules/finalReviewVideos/domain/types';
+import {
+  getWatchHistory,
+  rememberQuality,
+  rememberWatched,
+  savedQuality,
+  savedSpeed,
+} from '../../modules/finalReviewVideos/infrastructure/watchStorage';
 import { toErrorMessage } from '../../utils/errorMessage';
+import { VideoControls } from './VideoControls';
 import '../../styles/FinalReviewVideos.css';
+import '../../styles/VideoPlayer.css';
 
 const STREAM_FAILED = 'الفيديو مش راضي يفتح دلوقتي. اتأكد من الإنترنت واضغط «أعد المحاولة».';
 const RETRY_WAITS_MS = [500, 2000, 5000];
+const REMEMBER_EVERY_SECONDS = 5;
+
+/** The shorter side, so a phone counts as a phone also when it is turned sideways. */
+const screenSide = (): number => Math.min(window.screen.width, window.screen.height);
 
 /** The browser's own name, as it reports it: "Google Chrome", "Opera"... Chrome-based browsers all look like Chrome in the user agent. */
 function browserName(): string {
@@ -44,6 +60,8 @@ interface ProtectedVideoPlayerProps {
   videoId: string;
   title: string;
   fallbackWatermark?: string;
+  /** Called when the video plays to its end. */
+  onEnded?: () => void;
 }
 
 /**
@@ -61,6 +79,7 @@ const ProtectedVideoPlayer: React.FC<ProtectedVideoPlayerProps> = ({
   videoId,
   title,
   fallbackWatermark = '',
+  onEnded,
 }) => {
   const [streamUrl, setStreamUrl] = useState<string | null>(null);
   const [watermarkText, setWatermarkText] = useState<string>(fallbackWatermark);
@@ -80,8 +99,37 @@ const ProtectedVideoPlayer: React.FC<ProtectedVideoPlayerProps> = ({
   const recoveriesRef = useRef<number>(0);
   const retryTimerRef = useRef<number | undefined>(undefined);
   const [attempt, setAttempt] = useState<number>(0);
+  const [qualities, setQualities] = useState<VideoQuality[]>([]);
+  const [qualityChoice, setQualityChoice] = useState<QualityChoice>(savedQuality);
+  const [continuedFrom, setContinuedFrom] = useState<number>(0);
+  const rememberedAtRef = useRef<number>(0);
   const [supportCode, setSupportCode] = useState<string>('');
   const waitTimerRef = useRef<number | undefined>(undefined);
+
+  /** Takes the stream in the viewer's quality. After a try that failed, the main file is the safest. */
+  const openStream = (res: VideoPlaybackAuthorization, mainFile = false) => {
+    const available = res.qualities ?? [];
+    setQualities(available);
+    setStreamUrl((mainFile ? null : pickQuality(available, savedQuality(), screenSide())?.url) ?? res.streamUrl ?? null);
+  };
+
+  const chooseQuality = (choice: QualityChoice) => {
+    rememberQuality(choice);
+    setQualityChoice(choice);
+    const url = pickQuality(qualities, choice, screenSide())?.url;
+    const el = videoRef.current;
+    if (!url || url === streamUrl || !el) return;
+    resumeRef.current = { time: el.currentTime, play: !el.paused, speed: el.playbackRate };
+    setStreamUrl(url);
+  };
+
+  const rememberTime = useCallback(() => {
+    const el = videoRef.current;
+    // While the file is being changed the time is 0 for a moment; that must not erase the real one.
+    if (!el || resumeRef.current || el.readyState < 1) return;
+    rememberedAtRef.current = el.currentTime;
+    rememberWatched(videoId, el.currentTime, el.duration);
+  }, [videoId]);
 
   // A chunk failed (expired ticket, weak connection): get a fresh stream ticket and continue from
   // the same second. A few tries close together, so a broken file still shows the error.
@@ -92,6 +140,7 @@ const ProtectedVideoPlayer: React.FC<ProtectedVideoPlayerProps> = ({
     if (recoveriesRef.current >= RETRY_WAITS_MS.length) return false;
     // The first new try may be only an ended ticket; after that the video comes from the site.
     const direct = !((isFromGoogle(streamUrl) || isFromBunny(streamUrl)) && recoveriesRef.current === 0);
+    const mainFile = recoveriesRef.current > 0;
     const wait = RETRY_WAITS_MS[recoveriesRef.current++];
     lastRecoveryAtRef.current = Date.now();
     // A try that failed before the video opened must not lose the second the student had reached.
@@ -102,7 +151,7 @@ const ProtectedVideoPlayer: React.FC<ProtectedVideoPlayerProps> = ({
         .then((res) => {
           if (retryTimerRef.current !== timer) return;
           if (res.authorized && res.streamUrl) {
-            setStreamUrl(res.streamUrl);
+            openStream(res, mainFile);
           } else {
             setError(toErrorMessage(res.reason, 'غير مصرح لك بتشغيل هذا الفيديو.'));
           }
@@ -175,6 +224,8 @@ const ProtectedVideoPlayer: React.FC<ProtectedVideoPlayerProps> = ({
     lastRecoveryAtRef.current = 0;
     recoveriesRef.current = 0;
     setSupportCode('');
+    resumeRef.current = null;
+    rememberedAtRef.current = 0;
 
     requestFinalReviewVideoPlayback(videoId, controller.signal)
       .then((res) => {
@@ -186,7 +237,10 @@ const ProtectedVideoPlayer: React.FC<ProtectedVideoPlayerProps> = ({
           setError(toErrorMessage(res.reason, 'غير مصرح لك بتشغيل هذا الفيديو.'));
           return;
         }
-        setStreamUrl(res.streamUrl);
+        const from = resumeTime(getWatchHistory()[videoId]);
+        resumeRef.current = { time: from, play: true, speed: savedSpeed() };
+        setContinuedFrom(from);
+        openStream(res);
         if (res.watermarkText && res.watermarkText !== 'public') setWatermarkText(res.watermarkText);
       })
       .catch((err: unknown) => {
@@ -250,7 +304,10 @@ const ProtectedVideoPlayer: React.FC<ProtectedVideoPlayerProps> = ({
     };
 
     const onVisibility = () => {
-      if (document.hidden) videoRef.current?.pause();
+      if (document.hidden) {
+        videoRef.current?.pause();
+        rememberTime();
+      }
       setPrivacyBlur(document.hidden);
     };
 
@@ -260,7 +317,13 @@ const ProtectedVideoPlayer: React.FC<ProtectedVideoPlayerProps> = ({
       window.removeEventListener('keydown', onKeyDown, true);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, []);
+  }, [rememberTime]);
+
+  useEffect(() => {
+    if (!continuedFrom) return;
+    const timer = window.setTimeout(() => setContinuedFrom(0), 8000);
+    return () => window.clearTimeout(timer);
+  }, [continuedFrom]);
 
   useEffect(() => {
     const onChange = () => setNativeFull(document.fullscreenElement === shellRef.current);
@@ -285,14 +348,14 @@ const ProtectedVideoPlayer: React.FC<ProtectedVideoPlayerProps> = ({
 
   if (loading) {
     return (
-      <div className="frv-player-shell" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#e2e8f0', gap: '8px' }}>
+      <div className="frv-player-shell vp-message">
         <Loader2 className="animate-spin" size={22} />
-        <span style={{ fontSize: '0.85rem' }}>جاري تحميل الفيديو...</span>
+        <span>جاري تحميل الفيديو...</span>
       </div>
     );
   }
 
-    if (error || (!streamUrl && !useDrivePreviewFallback)) {
+  if (error || (!streamUrl && !useDrivePreviewFallback)) {
     return (
       <div className="frv-player-shell" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: '#fca5a5', padding: '1rem', textAlign: 'center', gap: '8px' }}>
         <AlertCircle size={24} />
@@ -358,18 +421,19 @@ const ProtectedVideoPlayer: React.FC<ProtectedVideoPlayerProps> = ({
           onLoadedMetadata={(e) => {
             stopWaitWatch();
             const resume = resumeRef.current;
-            if (!resume) {
-              // The viewer already pressed play to open the player. A phone that refuses shows its own button.
-              void e.currentTarget.play().catch(() => {});
-              return;
-            }
             resumeRef.current = null;
-            e.currentTarget.currentTime = resume.time;
+            if (!resume) return;
+            if (resume.time > 0) e.currentTarget.currentTime = resume.time;
             e.currentTarget.playbackRate = resume.speed;
+            // The viewer already pressed play to open the player. A phone that refuses gets the big button.
             if (resume.play) void e.currentTarget.play().catch(() => {});
           }}
-          controls
-          controlsList="nodownload nofullscreen noremoteplayback"
+          onTimeUpdate={(e) => {
+            if (Math.abs(e.currentTarget.currentTime - rememberedAtRef.current) >= REMEMBER_EVERY_SECONDS) rememberTime();
+          }}
+          onPause={rememberTime}
+          onEnded={onEnded}
+          disableRemotePlayback
           disablePictureInPicture
           playsInline
           preload="metadata"
@@ -387,14 +451,44 @@ const ProtectedVideoPlayer: React.FC<ProtectedVideoPlayerProps> = ({
         />
       )}
 
-      <button
-        type="button"
-        className="frv-full-btn"
-        onClick={() => void toggleFull()}
-        aria-label={isFull ? 'تصغير الشاشة' : 'تكبير الشاشة'}
-      >
-        {isFull ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
-      </button>
+      {useDrivePreviewFallback ? (
+        <button
+          type="button"
+          className="frv-full-btn"
+          onClick={() => void toggleFull()}
+          aria-label={isFull ? 'تصغير الشاشة' : 'تكبير الشاشة'}
+        >
+          {isFull ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
+        </button>
+      ) : (
+        <VideoControls
+          videoRef={videoRef}
+          title={title}
+          isFull={isFull}
+          onToggleFull={() => void toggleFull()}
+          qualities={qualities}
+          qualityChoice={qualityChoice}
+          playingHeight={qualities.find((q) => q.url === streamUrl)?.height}
+          onChooseQuality={chooseQuality}
+        />
+      )}
+
+      {continuedFrom > 0 && !useDrivePreviewFallback && (
+        <div className="vp-continued" role="status">
+          <span>
+            كملنا من <bdi dir="ltr">{formatTime(continuedFrom)}</bdi>
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              if (videoRef.current) videoRef.current.currentTime = 0;
+              setContinuedFrom(0);
+            }}
+          >
+            ابدأ من الأول
+          </button>
+        </div>
+      )}
 
       {watermarkText && (
         <div

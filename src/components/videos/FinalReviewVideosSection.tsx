@@ -1,20 +1,26 @@
 import React, { Suspense, useEffect, useState } from 'react';
-import { Lock, Video, Loader2, CheckCircle2, ArrowRight } from 'lucide-react';
+import { ArrowRight, CheckCircle2, Loader2, Lock, Video } from 'lucide-react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useFinalReviewVideos } from '../../modules/finalReviewVideos/application/useFinalReviewVideos';
 import { canPlayFinalReviewCatalogVideo } from '../../modules/finalReviewVideos/domain/accessPolicy';
 import { FINAL_REVIEW_SERVICE_ID } from '../../modules/finalReviewVideos/domain/constants';
 import { installFinalReviewDevAccessGuards } from '../../modules/finalReviewVideos/domain/devAccessGuards';
+import type { FinalReviewVideoCatalogItem } from '../../modules/finalReviewVideos/domain/types';
+import { useWatchHistory } from '../../modules/finalReviewVideos/infrastructure/watchStorage';
 import { primeFolderExams } from '../../modules/exams/infrastructure/folderExamsCache';
-import { FrostedFolderCard } from '../../page/assignments/components/common/FrostedFolderCard';
 import { toErrorMessage } from '../../utils/errorMessage';
 import { FolderExamsDropdown } from '../exams/FolderExamsDropdown';
 import { useFolderExams } from '../exams/useFolderExam';
-import { FinalReviewVideoCard } from './FinalReviewVideoCard';
-import '../../styles/AssignmentsManagementPage.css';
+import { VideoFolders } from './VideoFolders';
+import { VideoWatch } from './VideoWatch';
 import '../../styles/FinalReviewVideos.css';
+import '../../styles/VideoLibraryPage.css';
 
 const StudentExamModal = React.lazy(() => import('../exams/StudentExamModal').then((m) => ({ default: m.StudentExamModal })));
 const StudentMyAttemptsModal = React.lazy(() => import('../exams/StudentMyAttemptsModal').then((m) => ({ default: m.StudentMyAttemptsModal })));
+
+/** Where videos outside every folder are shown. */
+const OTHER_VIDEOS = 'فيديوهات تانية';
 
 interface FinalReviewVideosSectionProps {
   serviceId: string;
@@ -39,112 +45,102 @@ const FinalReviewVideosSection: React.FC<FinalReviewVideosSectionProps> = ({ ser
     return cleanup;
   }, []);
 
-  const [activeVideoId, setActiveVideoId] = useState<string | null>(null);
-  const [selectedFolder, setSelectedFolder] = useState<string | null>(null);
+  // The open folder is in the address, so the phone's back button returns to the folders.
+  const [params, setParams] = useSearchParams();
+  const navigate = useNavigate();
+  const history = useWatchHistory();
+  const [startWith, setStartWith] = useState<string | undefined>();
   const [activeExamId, setActiveExamId] = useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
-  const { folderExams, loadingFolderExams } = useFolderExams(selectedFolder);
 
-  const activeFolders = folders
-    .map((folderName) => ({ name: folderName, items: videos.filter((v) => v.groupFolder === folderName) }))
-    .filter((entry) => entry.items.length > 0);
+  const entries = [
+    ...folders.map((name) => ({ name, items: videos.filter((v) => v.groupFolder?.trim() === name) })),
+    { name: OTHER_VIDEOS, items: videos.filter((v) => !v.groupFolder?.trim()) },
+  ].filter((entry) => entry.items.length > 0);
+  const openFolder = entries.find((entry) => entry.name === params.get('folder'));
+  const { folderExams, loadingFolderExams } = useFolderExams(openFolder?.name ?? null);
 
-  const visibleVideos = selectedFolder
-    ? videos.filter((v) => v.groupFolder === selectedFolder)
-    : activeFolders.length > 0
-      ? videos.filter((v) => !v.groupFolder)
-      : videos;
+  const canPlay = (video: FinalReviewVideoCatalogItem) => canPlayFinalReviewCatalogVideo(video, access);
+  const canAccessFolderExams = access.isAuthenticated && (access.isUnlocked || Boolean(openFolder?.items.some(canPlay)));
 
-  const canAccessFolderExams = access.isAuthenticated && (access.isUnlocked || visibleVideos.some((v) => canPlayFinalReviewCatalogVideo(v, access)));
+  const open = (name: string, videoId?: string) => {
+    setStartWith(videoId);
+    setParams({ folder: name });
+    window.scrollTo({ top: 0 });
+  };
+
   if (isLoading) {
     return (
-      <section className="form-section frv-container" aria-label="فيديوهات المراجعة النهائية">
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#475569' }}>
-          <Loader2 className="animate-spin" size={18} />
-          <span>جاري تحميل فيديوهات المراجعة النهائية...</span>
-        </div>
+      <section className="vl" aria-label="الفيديوهات" aria-busy="true">
+        <ul className="vl-folders">
+          {[1, 2, 3].map((n) => (
+            <li key={n} className="vl-folder vl-folder--loading" />
+          ))}
+        </ul>
       </section>
     );
   }
 
-  if (loadError) {
+  if (loadError || videos.length === 0) {
     return (
-      <section className="form-section frv-container">
-        <div style={{ color: '#b91c1c', fontSize: '0.9rem' }}>
-          {toErrorMessage(loadError, 'تعذر تحميل قائمة فيديوهات المراجعة النهائية.')}
-        </div>
-      </section>
-    );
-  }
-
-  if (videos.length === 0) {
-    return (
-      <section className="form-section frv-container" aria-label="فيديوهات المراجعة النهائية">
-        <div style={{ textAlign: 'center', padding: '48px 20px', background: '#fff', borderRadius: '16px', border: '1px solid #e2e8f0', color: '#64748b' }}>
-          <Video size={36} color="#94a3b8" style={{ margin: '0 auto 12px' }} />
-          <h3 style={{ margin: '0 0 6px', fontSize: '1.05rem', color: '#1e293b' }}>لا توجد فيديوهات متاحة حالياً</h3>
-          <p style={{ margin: 0, fontSize: '0.9rem' }}>ستظهر فيديوهات المراجعة النهائية هنا فور إضافتها من الإدارة.</p>
+      <section className="vl" aria-label="الفيديوهات">
+        <div className="vl-empty">
+          <Video size={32} aria-hidden="true" />
+          <h2>{loadError ? 'الفيديوهات مش راضية تفتح' : 'لسه مفيش فيديوهات'}</h2>
+          <p>
+            {loadError
+              ? toErrorMessage(loadError, 'تعذر تحميل قائمة فيديوهات المراجعة النهائية.')
+              : 'أول ما ينزل فيديو هتلاقيه هنا.'}
+          </p>
         </div>
       </section>
     );
   }
 
   return (
-    <section className="form-section frv-container" aria-label="فيديوهات المراجعة النهائية" onContextMenu={(e) => e.preventDefault()}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-          {selectedFolder && (
-            <button type="button" className="frv-btn frv-btn--secondary" onClick={() => { setSelectedFolder(null); setActiveVideoId(null); }}>
-              <ArrowRight size={15} /> كل المجلدات
+    <section className="vl" aria-label="الفيديوهات" onContextMenu={(e) => e.preventDefault()}>
+      <header className="vl-head">
+        {openFolder && (
+          <button type="button" className="vl-back" onClick={() => setParams({})} aria-label="ارجع لكل المواد">
+            <ArrowRight size={20} />
+          </button>
+        )}
+        <h2>{openFolder ? openFolder.name : 'المواد'}</h2>
+        {access.isUnlocked && !openFolder && (
+          <span className="vl-active">
+            <CheckCircle2 size={15} /> اشتراكك مفعّل
+          </span>
+        )}
+        {openFolder && canAccessFolderExams && (folderExams.length > 0 || loadingFolderExams) && (
+          <FolderExamsDropdown exams={folderExams} loading={loadingFolderExams} onSelectExam={setActiveExamId} onOpenHistory={() => setHistoryOpen(true)} />
+        )}
+      </header>
+
+      {!access.isUnlocked && (
+        <div className="vl-notice" role="status">
+          {isCheckingAccess ? <Loader2 className="animate-spin" size={20} /> : <Lock size={20} />}
+          <span>{isCheckingAccess ? 'بنتأكد من اشتراكك...' : lockedMessage}</span>
+          {!isCheckingAccess && access.reason === 'not_subscribed' && (
+            <button type="button" onClick={() => navigate(`/service/${FINAL_REVIEW_SERVICE_ID}`)}>
+              اشترك
             </button>
           )}
-          <h2 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <Video size={20} color="#f97316" />
-            {selectedFolder ? `مجلد: ${selectedFolder}` : 'فيديوهات المراجعة النهائية'}
-          </h2>
-          {selectedFolder && canAccessFolderExams && (folderExams.length > 0 || loadingFolderExams) && (
-            <FolderExamsDropdown exams={folderExams} loading={loadingFolderExams} onSelectExam={setActiveExamId} onOpenHistory={() => setHistoryOpen(true)} />
-          )}
-        </div>
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '0.8rem', fontWeight: 600, color: access.isUnlocked ? '#047857' : '#9a3412', background: access.isUnlocked ? '#d1fae5' : '#ffedd5', padding: '4px 10px', borderRadius: '999px' }}>
-          {access.isUnlocked ? <CheckCircle2 size={14} /> : <Lock size={14} />}
-          {access.isUnlocked ? 'مفعل لحسابك' : isCheckingAccess ? 'بنتأكد من اشتراكك...' : 'اشتراك واحد بيفتح كل الفيديوهات'}
-        </span>
-      </div>
-
-      {!selectedFolder && activeFolders.length > 0 && (
-        <div className="folders-grid-premium frv-folders-grid" style={{ marginTop: '0.5rem', marginBottom: visibleVideos.length > 0 ? '1.25rem' : 0 }}>
-          {activeFolders.map((folder) => (
-            <FrostedFolderCard
-              key={folder.name}
-              title={folder.name}
-              count={folder.items.length}
-              showAddButton={false}
-              files={folder.items.map((v) => ({ id: v.id, name: v.title, size: v.fileSizeBytes }))}
-              onClick={() => { setSelectedFolder(folder.name); setActiveVideoId(null); }}
-            />
-          ))}
         </div>
       )}
 
-      {visibleVideos.length > 0 && (
-        <div className={`frv-videos-grid ${visibleVideos.length === 1 ? 'frv-videos-grid--single' : ''}`}>
-          {visibleVideos.map((video) => {
-            const isVideoUnlocked = canPlayFinalReviewCatalogVideo(video, access);
-            return (
-              <FinalReviewVideoCard
-                key={video.id}
-                video={video}
-                isUnlocked={isVideoUnlocked}
-                isChecking={isCheckingAccess}
-                isPlaying={isVideoUnlocked && activeVideoId === video.id}
-                lockedMessage={lockedMessage}
-                studentWatermark={studentWatermark}
-                onPlay={() => setActiveVideoId(video.id)}
-              />
-            );
-          })}
-        </div>
+      {openFolder ? (
+        <VideoWatch
+          key={openFolder.name}
+          videos={openFolder.items}
+          history={history}
+          startWith={startWith}
+          canPlay={canPlay}
+          isChecking={isCheckingAccess}
+          lockedMessage={lockedMessage}
+          studentWatermark={studentWatermark}
+        />
+      ) : (
+        <VideoFolders folders={entries} history={history} canPlay={canPlay} onOpen={open} />
       )}
 
       {activeExamId && (

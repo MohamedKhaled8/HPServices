@@ -6,7 +6,7 @@
 import crypto from 'crypto';
 import { videoPermission } from './_googleVideo.js';
 import { editVideoLibrary } from './_videoLibrary.js';
-import type { VideoLibrary, VideoSource } from './_videoLibraryTypes.js';
+import type { VideoItem, VideoLibrary, VideoSource } from './_videoLibraryTypes.js';
 
 const LIBRARY_ID = process.env.BUNNY_LIBRARY_ID || '859285';
 const CDN_HOST = process.env.BUNNY_CDN_HOST || 'vz-068a7bed-207.b-cdn.net';
@@ -15,6 +15,7 @@ const TOKEN_KEY = (process.env.BUNNY_TOKEN_KEY ?? '').trim();
 const API = `https://video.bunnycdn.com/library/${LIBRARY_ID}/videos`;
 const SITE_URL = 'https://hpservice.vercel.app/';
 const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
 const CHECK_EVERY_MS = 20_000;
 const ANSWER_FRESH_MS = 60_000;
 const FINISHED = 4;
@@ -27,6 +28,8 @@ interface BunnyVideo {
   status?: number;
   hasMP4Fallback?: boolean;
   availableResolutions?: string | null;
+  /** Seconds. */
+  length?: number;
 }
 
 /** Until the owner turns it on for students, only admins get the videos from Bunny. */
@@ -39,12 +42,14 @@ export function signBunnyUrl(host: string, path: string, expires: number, key: s
   return `https://${host}${path}?token=HS256-${hash}&expires=${expires}`;
 }
 
-/** The biggest ready file of a finished video, or null while there is none. */
-export function readyFile(video: BunnyVideo): string | null {
-  if (video.status !== FINISHED || !video.hasMP4Fallback) return null;
+/** The qualities of a finished video that have a plain file, smallest first. Empty while there is none. */
+export function readyHeights(video: BunnyVideo): number[] {
+  if (video.status !== FINISHED || !video.hasMP4Fallback) return [];
   const heights = (video.availableResolutions ?? '').split(',').map((r) => parseInt(r, 10)).filter((h) => h > 0);
-  return heights.length > 0 ? `play_${Math.max(...heights)}p.mp4` : null;
+  return heights.sort((a, b) => a - b);
 }
+
+const fileOf = (height: number): string => `play_${height}p.mp4`;
 
 const answers = new Map<string, { ok: boolean; until: number }>();
 
@@ -66,15 +71,41 @@ async function isAnswering(path: string, url: string): Promise<boolean> {
   return ok;
 }
 
+export interface BunnyStream {
+  streamUrl: string;
+  /** Every quality the viewer can choose, smallest first. */
+  qualities: { height: number; url: string }[];
+}
+
 /** Where the player takes this video from Bunny, or null when it must use the older ways. */
-export async function bunnyStreamUrl(source: VideoSource, usableUntil: number): Promise<string | null> {
-  const { bunnyId, bunnyFile } = source;
+export async function bunnyStream(source: VideoSource, usableUntil: number): Promise<BunnyStream | null> {
+  const { bunnyId, bunnyFile, bunnyHeights } = source;
   if (!TOKEN_KEY || !CDN_HOST || typeof bunnyId !== 'string' || typeof bunnyFile !== 'string') return null;
-  const path = `/${bunnyId}/${bunnyFile}`;
   // The same address for an hour, so watching again can use what the browser kept.
   const expires = (Math.ceil(usableUntil / HOUR_MS) * HOUR_MS) / 1000;
-  const url = signBunnyUrl(CDN_HOST, path, expires, TOKEN_KEY);
-  return (await isAnswering(path, url)) ? url : null;
+  const urlOf = (file: string) => signBunnyUrl(CDN_HOST, `/${bunnyId}/${file}`, expires, TOKEN_KEY);
+  const streamUrl = urlOf(bunnyFile);
+  if (!(await isAnswering(`/${bunnyId}/${bunnyFile}`, streamUrl))) return null;
+  const heights = Array.isArray(bunnyHeights) ? bunnyHeights.map(Number).filter((h) => h > 0) : [];
+  return { streamUrl, qualities: heights.map((height) => ({ height, url: urlOf(fileOf(height)) })) };
+}
+
+/** Adds each video's picture and length, as Bunny knows them. The picture's address ends within two days. */
+export function withBunnyDetails<T extends { items: VideoItem[] }>(view: T, { sources }: VideoLibrary): T {
+  const expires = (Math.ceil(Date.now() / DAY_MS) + 1) * (DAY_MS / 1000);
+  return {
+    ...view,
+    items: view.items.map((item) => {
+      const { bunnyId, bunnyFile, bunnySeconds } = sources[item.id] ?? {};
+      return {
+        ...item,
+        ...(Number(bunnySeconds) > 0 ? { durationSeconds: Number(bunnySeconds) } : {}),
+        ...(TOKEN_KEY && typeof bunnyId === 'string' && bunnyFile
+          ? { thumbnailUrl: signBunnyUrl(CDN_HOST, `/${bunnyId}/thumbnail.jpg`, expires, TOKEN_KEY) }
+          : {}),
+      };
+    }),
+  };
 }
 
 async function askBunny<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -119,13 +150,18 @@ async function moveOn(library: VideoLibrary, videoId: string, prepare: (driveFil
   const { driveFileId } = source;
   const copy = await findCopy(videoId, source);
   if (copy) {
-    const file = readyFile(copy);
+    const heights = readyHeights(copy);
     if (FAILED.includes(copy.status ?? 0) && !driveFileId) {
       await remember(videoId, driveFileId, { bunnyFailed: true });
       return;
     }
-    if (file || copy.guid !== source.bunnyId) {
-      await remember(videoId, driveFileId, { bunnyId: copy.guid, ...(file ? { bunnyFile: file } : {}) });
+    if (heights.length > 0 || copy.guid !== source.bunnyId) {
+      await remember(videoId, driveFileId, {
+        bunnyId: copy.guid,
+        ...(heights.length > 0
+          ? { bunnyFile: fileOf(heights[heights.length - 1]), bunnyHeights: heights, bunnySeconds: copy.length ?? 0 }
+          : {}),
+      });
     }
     return;
   }
@@ -164,9 +200,12 @@ export function syncBunny(
   only?: string
 ): void {
   if (!API_KEY || (!only && Date.now() - lastSyncAt < CHECK_EVERY_MS)) return;
-  const waiting = Object.keys(library.sources).filter(
-    (id) => !library.sources[id].bunnyFile && !library.sources[id].bunnyFailed && (!only || id === only) && library.items.some((item) => item.id === id)
+  const incomplete = Object.keys(library.sources).filter(
+    (id) => !library.sources[id].bunnyHeights && !library.sources[id].bunnyFailed && (!only || id === only) && library.items.some((item) => item.id === id)
   );
+  // A video nobody can watch yet goes before one whose details only are missing.
+  const unplayable = incomplete.filter((id) => !library.sources[id].bunnyFile);
+  const waiting = unplayable.length > 0 ? unplayable : incomplete;
   if (waiting.length === 0) return;
   lastSyncAt = Date.now();
   // A different one each time, so a video that cannot be converted does not hold the others.

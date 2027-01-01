@@ -50,6 +50,8 @@ export interface FinalReviewVideoCatalogItem {
   mimeType: string;
   fileSizeBytes: number;
   durationSeconds?: number;
+  /** A picture from the video. Its address ends after a day or two. */
+  thumbnailUrl?: string;
   folderName: typeof FINAL_REVIEW_VIDEOS_FOLDER_NAME;
   groupFolder?: string;
   order: number;
@@ -97,9 +99,16 @@ export interface FinalReviewAccessEvaluation {
   matchedRequestStatus?: ServiceRequest['status'] | string;
 }
 
+export interface VideoQuality {
+  height: number;
+  url: string;
+}
+
 export interface VideoPlaybackAuthorization {
   authorized: boolean;
   streamUrl?: string;
+  /** The same video in each quality, smallest first. Missing when only one file exists. */
+  qualities?: VideoQuality[];
   /** Given when the browser may take the video straight from Google. */
   googleTicket?: string;
   expiresAt?: number;

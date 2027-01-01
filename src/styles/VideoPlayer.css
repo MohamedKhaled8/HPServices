@@ -1,0 +1,374 @@
+/* The controls drawn over a protected video (VideoControls.tsx). */
+.vp-message {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: #e2e8f0;
+  font-size: 0.875rem;
+}
+
+.vp-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  color: #fff;
+  overflow: hidden;
+}
+
+.vp-layer--asleep {
+  cursor: none;
+}
+
+.vp-surface {
+  position: absolute;
+  inset: 0;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.vp-center,
+.vp-bar {
+  transition: opacity 0.2s ease;
+}
+
+.vp-layer--asleep .vp-center-buttons,
+.vp-layer--asleep .vp-bar {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.vp-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.vp-center-buttons {
+  display: flex;
+  align-items: center;
+  gap: clamp(20px, 7%, 48px);
+  transition: opacity 0.2s ease;
+}
+
+.vp-center-buttons > button {
+  pointer-events: auto;
+}
+
+.vp-loading {
+  display: flex;
+  filter: drop-shadow(0 1px 4px rgba(0, 0, 0, 0.6));
+}
+
+.vp-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  min-width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.vp-btn:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.vp-btn:focus-visible,
+.vp-menu-item:focus-visible,
+.vp-continued button:focus-visible {
+  outline: 2px solid #fb923c;
+  outline-offset: -2px;
+}
+
+.vp-btn--play {
+  width: 68px;
+  height: 68px;
+  border-radius: 50%;
+  background: #ea580c;
+}
+
+.vp-btn--play:hover {
+  background: #c2410c;
+}
+
+.vp-btn--skip {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: rgba(15, 23, 42, 0.62);
+}
+
+.vp-btn--skip:hover {
+  background: rgba(15, 23, 42, 0.85);
+}
+
+.vp-btn--text {
+  padding: 0 6px;
+  font-size: 0.875rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.vp-bar {
+  position: absolute;
+  inset: auto 0 0;
+  padding: 36px 10px max(6px, env(safe-area-inset-bottom));
+  background: linear-gradient(to top, rgba(2, 6, 23, 0.86), transparent);
+  pointer-events: none;
+}
+
+.vp-bar button,
+.vp-bar input {
+  pointer-events: auto;
+}
+
+.vp-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.vp-gap {
+  flex: 1;
+}
+
+.vp-time {
+  padding-inline: 6px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.vp-seek {
+  position: relative;
+  height: 24px;
+  margin-inline: 6px;
+}
+
+.vp-seek-track {
+  position: absolute;
+  inset: 10px 0;
+  height: 4px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.28);
+  overflow: hidden;
+}
+
+.vp-seek-loaded,
+.vp-seek-played {
+  position: absolute;
+  inset: 0 auto 0 0;
+}
+
+.vp-seek-loaded {
+  background: rgba(255, 255, 255, 0.4);
+}
+
+.vp-seek-played {
+  background: #f97316;
+}
+
+/* The real slider lies over the drawn line; only its handle is visible. */
+.vp-seek input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 24px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  -webkit-appearance: none;
+  appearance: none;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.vp-seek input::-webkit-slider-runnable-track {
+  height: 24px;
+  background: transparent;
+}
+
+.vp-seek input::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 4px;
+  border: 0;
+  border-radius: 50%;
+  background: #fb923c;
+}
+
+.vp-seek input::-moz-range-track {
+  background: transparent;
+}
+
+.vp-seek input::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border: 0;
+  border-radius: 50%;
+  background: #fb923c;
+}
+
+.vp-seek input:focus-visible {
+  outline: 2px solid #fb923c;
+  outline-offset: 0;
+  border-radius: 6px;
+}
+
+.vp-menu {
+  position: absolute;
+  right: 10px;
+  bottom: 62px;
+  z-index: 2;
+  min-width: 210px;
+  max-height: calc(100% - 72px);
+  padding: 6px;
+  overflow-y: auto;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.97);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.4);
+}
+
+.vp-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 40px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #f1f5f9;
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-align: start;
+  cursor: pointer;
+}
+
+.vp-menu-item:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.vp-menu-item small {
+  margin-inline-start: 6px;
+  color: #fdba74;
+  font-size: 0.75rem;
+}
+
+.vp-menu-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-inline-start: auto;
+  color: #cbd5e1;
+}
+
+.vp-menu-check {
+  width: 16px;
+  display: inline-flex;
+  color: #fb923c;
+}
+
+.vp-menu-back {
+  margin-bottom: 4px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 8px 8px 0 0;
+  color: #cbd5e1;
+}
+
+.vp-skipped {
+  position: absolute;
+  top: 50%;
+  left: 14%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 14px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.72);
+  font-weight: 700;
+  pointer-events: none;
+  animation: vp-fade 0.6s ease forwards;
+}
+
+.vp-skipped--forward {
+  right: 14%;
+  left: auto;
+}
+
+@keyframes vp-fade {
+  0%,
+  60% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.vp-continued {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 6px 6px 14px;
+  padding-inline: 14px 6px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.92);
+  color: #f1f5f9;
+  font-size: 0.8125rem;
+}
+
+.vp-continued button {
+  min-height: 32px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+@media (max-width: 520px) {
+  .vp-btn--play {
+    width: 58px;
+    height: 58px;
+  }
+
+  .vp-bar {
+    padding-inline: 4px;
+  }
+
+  .vp-row {
+    gap: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vp-center-buttons,
+  .vp-bar,
+  .vp-btn {
+    transition: none;
+  }
+}
