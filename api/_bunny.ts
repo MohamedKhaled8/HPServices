@@ -9,7 +9,7 @@ import { editVideoLibrary } from './_videoLibrary.js';
 import type { VideoLibrary, VideoSource } from './_videoLibraryTypes.js';
 
 const LIBRARY_ID = process.env.BUNNY_LIBRARY_ID || '859285';
-const CDN_HOST = process.env.BUNNY_CDN_HOST || '';
+const CDN_HOST = process.env.BUNNY_CDN_HOST || 'vz-068a7bed-207.b-cdn.net';
 const API_KEY = (process.env.BUNNY_API_KEY ?? '').trim();
 const TOKEN_KEY = (process.env.BUNNY_TOKEN_KEY ?? '').trim();
 const API = `https://video.bunnycdn.com/library/${LIBRARY_ID}/videos`;
